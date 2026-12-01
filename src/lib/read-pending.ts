@@ -11,7 +11,19 @@ const AT_ONCE = 5; // guests read side by side, so a rush before closing does no
 /** M24: "👍" or "👎" alone is too little to act on, and a wrong "no" would end all contact. So it is asked about. */
 export const hasWords = (body: string) => /[\p{L}\p{N}]/u.test(body);
 
-function lastAsked(emails: { kind: string }[], largePending: number | null) {
+/**
+ * What the AI is told we last asked. After a thank-you that asked about the group's food, it also gets
+ * what is recorded (no names), so "my wife is Jain" adds to it and does not change who is coming.
+ */
+export function lastAsked(
+  emails: { kind: string }[], { largePending, extras, dietary }: Pick<GuestState, "largePending" | "extras" | "dietary">,
+) {
+  if (extras > 0 && emails.some((e) => e.kind === "E11")) {
+    const food = dietary.map((d) => `${d.label} for ${d.people}`).join(", ") || "none recorded";
+    return `We thanked them and asked for the dietary requirements of everyone in their group, including themselves.
+Already recorded: ${extras} extra ${extras === 1 ? "guest" : "guests"}. Food needs: ${food}.
+A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. In dietary, list every requirement the whole group now has, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when nobody in the group has any requirement.`;
+  }
   const asked = emails.some((e) => e.kind === "E4b")
     ? "We asked how many people they are bringing in total, besides themselves, and any dietary requirements."
     : emails.some((e) => e.kind === "E4a")
@@ -118,7 +130,7 @@ export function readPending(
           firstYesAt: m.first_yes_at ? new Date(m.first_yes_at).toISOString() : null,
         };
         try {
-          const reading = hasWords(m.body ?? "") ? await reader(m.body, lastAsked(gone, before.largePending)) : UNREADABLE;
+          const reading = hasWords(m.body ?? "") ? await reader(m.body, lastAsked(gone, before)) : UNREADABLE;
           return { m, late: false as const, gone, before, reading };
         } catch (error) {
           if (!(error instanceof AiUnavailable)) throw error;

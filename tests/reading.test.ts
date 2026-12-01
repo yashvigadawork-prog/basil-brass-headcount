@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AiUnavailable, forAi, geminiReader } from "../src/lib/ai.ts";
 import { decide, describe, NOBODY, tellClosed, type GuestState } from "../src/lib/decide.ts";
+import { lastAsked } from "../src/lib/read-pending.ts";
 import { guestEmail, type GuestFacts } from "../src/lib/emails.ts";
 import { isNonAnswer, parseReading, UNREADABLE, type Reading } from "../src/lib/reading.ts";
 
@@ -183,4 +184,21 @@ test("the replies-closed email says only that", () => {
   });
   assert.equal(email.subject, "[EV-01] Replies have closed");
   assert.match(email.text, /^Hi Neha,\n\nThank you for your reply\. Replies for Dinner have closed, so you haven't been added to the headcount\.\n\nWarm regards/);
+});
+
+test("the thank-you asks about the whole group's food only when someone is being brought", () => {
+  const facts: GuestFacts = {
+    eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
+    extras: 1, unconfirmed: false, coming: true, optedOut: false,
+  };
+  assert.match(guestEmail("E11", facts).text, /please reply by 1 Dec, 4:32 pm IST with the requirements for everyone in your group, including yourself/);
+  assert.doesNotMatch(guestEmail("E11", { ...facts, extras: 0 }).text, /dietary/);
+});
+
+test("after that thank-you the AI is told what is already recorded, with no names", () => {
+  const state = { largePending: null, extras: 1, dietary: [{ label: "Vegetarian", people: 1, forUnconfirmed: false }] };
+  const asked = lastAsked([{ kind: "E1" }, { kind: "E11" }], state);
+  assert.match(asked, /1 extra guest\. Food needs: Vegetarian for 1\./);
+  assert.match(lastAsked([{ kind: "E1" }, { kind: "E11" }], { ...state, extras: 0 }), /We invited them/);
+  assert.match(lastAsked([{ kind: "E1" }], state), /We invited them/);
 });

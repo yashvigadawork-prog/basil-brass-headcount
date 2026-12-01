@@ -75,7 +75,7 @@ From the assignment:
 
 **One departure from the assignment.** It says a guest who declines, or asks to be left alone, is never emailed again. This app sends them **one last email confirming it**, then nothing, as unsubscribe services usually do. A strict test of that rule may count this email against it.
 
-**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. A late reply from someone not in the headcount is told that replies have closed.
+**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. If they are bringing someone, it also asks them to reply with the dietary requirements for everyone in their group, if they have not shared them. That reply updates the food count and sends no further email. A late reply from someone not in the headcount is told that replies have closed.
 
 Choices the assignment leaves open:
 
@@ -123,9 +123,11 @@ Choices the assignment leaves open:
 
 The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running or has closed in the last 2 hours, because they share its database.
 
-**Results, 1 Dec 2026:** 65 of 65, 35 of 35 and 16 of 16 passed.
+**Results, 1 Dec 2026:** 67 of 67 offline tests passed on the latest code. The database and acceptance runs last passed 35 of 35 and 16 of 16, before the screen redesign and the food question.
 
 **AI score** (`gemini-3.5-flash-lite`): **40 of 40** sample replies, with all 20 clear yes, no and stop replies right. The first run scored 39 of 40; one line of the AI's instructions was then fixed. Several samples match examples in those instructions, so 15 differently worded replies were also checked: **15 of 15**. These are made-up replies, so real ones may still be misread. The event page shows how each reply was read.
+
+`npm run test:ai:food` checks replies to the thank-you's food question on the real AI: **44 of 44** over two runs (1 Dec). The first run scored 21 of 22, when "no restrictions for her" also cleared the guest's own, and the rule was then made explicit.
 
 **A fault the acceptance runs found:** the AI marked automatically written answers as "automatic", and the app ignored them, even a clear no. Now a message is set aside only if it is automatic **and** answers nothing.
 

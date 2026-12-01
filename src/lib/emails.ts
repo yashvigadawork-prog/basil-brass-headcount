@@ -75,6 +75,8 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
       return email("We have your reply",
         `Thank you, we have your reply. It's lovely to know you would like to join us for ${g.eventName}.`,
         `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`,
+        // Asked about the whole group, so that the answer can safely replace what we have.
+        g.extras > 0 && `If you haven't shared everyone's dietary requirements, please reply by ${by} with the requirements for everyone in your group, including yourself.`,
         "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
     case "E13": // A reply after close.
       return email("Replies have closed",
