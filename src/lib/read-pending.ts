@@ -49,7 +49,9 @@ export function readPending(
       const late = !["sending", "collecting", "closing"].includes(m.stage) ||
         (m.closes_at !== null && new Date(m.received_at) > new Date(m.closes_at));
       if (late) {
-        await finish("Arrived after the list closed. Not counted.");
+        const inTime = m.closes_at !== null && new Date(m.received_at) <= new Date(m.closes_at);
+        await finish(m.stage === "stopped" ? "The event was stopped. Not counted."
+          : inTime ? "Read after the report was made. Not counted." : "Arrived after the list closed. Not counted.");
         read++;
         continue;
       }
@@ -105,7 +107,7 @@ export function readPending(
         // A newer answer replaces any email still waiting, so nothing out of date is sent.
         sql`
           DELETE FROM outbox WHERE ${next.informative}::boolean AND run_id = ${m.run_id} AND file_row = ${m.file_row}
-            AND status = 'queued' AND (kind IN ('E4a', 'E4b', 'E11', 'E12') OR ${next.goodbye}::boolean)`,
+            AND status = 'queued' AND (kind IN ('E2', 'E3', 'E4a', 'E4b', 'E11', 'E12') OR ${next.goodbye}::boolean)`,
         sql`
           INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
           SELECT ${m.run_id}, ${m.file_row}, ${kind}::text, ${key}::text, ${m.email}, ${`<${randomUUID()}@basil-brass.mail>`}

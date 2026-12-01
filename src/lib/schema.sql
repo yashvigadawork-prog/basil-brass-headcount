@@ -109,3 +109,13 @@ ALTER TABLE messages ADD COLUMN IF NOT EXISTS ai jsonb;
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at timestamptz;
 
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS outcome text;
+
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS report text;
+
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS incomplete boolean NOT NULL DEFAULT false;
+
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS closed_at timestamptz;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS result text;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS seats int;

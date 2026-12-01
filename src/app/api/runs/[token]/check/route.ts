@@ -20,7 +20,7 @@ export async function POST(_request: Request, context: RouteContext<"/api/runs/[
     if (!key) return failure(503, "Setup is incomplete: the AI key is missing. See /api/health.");
     const mailer = gmailMailer(credentials);
     try {
-      const checked = await checkNow(sql, mailer, gmailMailbox(credentials), geminiReader(key), runId);
+      const checked = await checkNow(sql, mailer, gmailMailbox(credentials), geminiReader(key), { runId });
       return Response.json({ ok: true, ...checked } satisfies CheckNowResponse);
     } finally {
       mailer.close();

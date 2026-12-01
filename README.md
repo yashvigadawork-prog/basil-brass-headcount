@@ -2,7 +2,7 @@
 
 Upload one event's guest list and get a headcount and dietary summary from guests' email replies.
 
-Status: build step 5 of 9. The app checks a guest list, saves it as an event, emails each guest an invitation through Gmail, reads their replies with Gemini, and sends one clarifying question, a thank-you or a goodbye. It does not yet send reminders, close the list, give out seats or send the headcount.
+Status: build step 6 of 9. The app checks a guest list, emails each guest through Gmail, reads their replies with Gemini, sends up to two reminders, closes the list on time, gives out seats and emails the host the final headcount. The final look of the event screen is still to come.
 
 **This sends real email** to every real address in an uploaded list. Addresses on `example.com`, `.test` and `.invalid` are recorded on screen and not emailed.
 
@@ -13,7 +13,19 @@ Status: build step 5 of 9. The app checks a guest list, saves it as an event, em
 | `GET /api/runs/{token}` | The event and its guests |
 | `POST /api/runs/{token}/check` | Sends anything still waiting, reads new replies from Inbox and Spam, and sends what follows |
 | `POST /api/runs/{token}/reply` (JSON `guest`, `text`) | Adds a reply by hand, for testing or a phone call. Same path as an email |
+| `GET /api/tick` (header `Authorization: Bearer CRON_SECRET`) | The timer. Answers at once, then checks every event |
 | `GET /api/health` | Whether the database, Gmail sign-in and AI model work. No secrets |
+
+## When the list closes
+
+- Reminders go one gap after the last email to a guest, never more than two, never after any reply and never at or after close.
+- Seats are given at close: VIPs first, then by who said yes first. A party that does not fit is waitlisted whole, and a later, smaller one may still sit.
+- The host gets one email for each VIP who has not replied, then `Final headcount`. Waitlisted guests are told. Nothing is ever sent to a caterer.
+- The list closes on the first check at least 20 seconds after the closing time. If the AI or the mailbox is down, it waits up to 10 minutes, then marks the report `INCOMPLETE` and shows the host what to check.
+
+## The timer
+
+A free cron-job.org job calls `/api/tick` every minute with the secret header. While no event is active, the call is answered from a cache and does not wake the database. An open event page also asks for a check every 20 seconds, in case the timer is down.
 
 ## What happens to a reply
 

@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isTestAddress, type EventDetails, type Guest } from "./check-file.ts";
 import type { Sql } from "./db.ts";
+import { HOST_KINDS } from "./outbox.ts";
 
 export const UPLOADS_PER_HOUR = 30;
 
@@ -24,12 +25,20 @@ export type RunView = {
   stage: Stage; startedAt: string | null; closesAt: string | null; replacedBy: string | null;
   /** Why something is still waiting to be sent, if anything is. */
   emailProblem: string | null;
+  /** Something is still waiting to be sent. */
+  unsent: boolean;
+  /** Set once the list has closed. */
+  report: { text: string; incomplete: boolean; closedAt: string } | null;
+  /** The report, escalations and check notices, with their full text (F18). */
+  hostEmails: (SentEmail & { kind: "E6" | "E7" | "E9"; to: string })[];
   /** W9: false once the list has closed or stopped. */
   canAddReply: boolean;
   guests: {
     id: string; name: string; email: string; vip: boolean; heldBack: boolean; testAddress: boolean;
     bounced: boolean; answer: "yes" | "no" | "unclear" | null; optedOut: boolean; extras: number;
     unconfirmed: boolean; hostNote: string | null; sent: SentEmail[]; received: Received[];
+    /** The final result, once the list has closed. */
+    result: "ATTENDING" | "DECLINED" | "WAITLISTED" | "NO_REPLY" | null; seats: number | null;
   }[];
 };
 
@@ -131,10 +140,11 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
   const [guests, sent, received] = await Promise.all([
     sql`
       SELECT file_row, guest_id, name, email, vip, held_back, bounced, answer, opted_out, extra_confirmed,
-        extra_unconfirmed, host_note
+        extra_unconfirmed, host_note, result, seats
       FROM guests WHERE run_id = ${run.id} ORDER BY file_row`,
     sql`
-      SELECT file_row, subject, body, status, sent_at, problem FROM outbox WHERE run_id = ${run.id} ORDER BY id`,
+      SELECT file_row, kind, to_address, subject, body, status, sent_at, problem FROM outbox
+      WHERE run_id = ${run.id} ORDER BY id`,
     sql`
       SELECT file_row, kind, received_at, from_address, body, note, added_by_host, outcome, read_at FROM messages
       WHERE run_id = ${run.id} ORDER BY received_at`,
@@ -146,12 +156,18 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     emailProblem: sent.find((s) => (s.status === "queued" || s.status === "sending") && s.problem)?.problem ?? null,
     canAddReply: (run.stage === "sending" || run.stage === "collecting") &&
       (!run.closes_at || new Date(run.closes_at) > new Date()),
+    unsent: sent.some((s) => s.status === "queued" || s.status === "sending"),
+    report: run.report ? { text: run.report, incomplete: run.incomplete, closedAt: iso(run.closed_at)! } : null,
+    hostEmails: sent.filter((s) => HOST_KINDS.includes(s.kind)).map((s) => ({
+      kind: s.kind, to: s.to_address, subject: s.subject, body: s.body, status: s.status, at: iso(s.sent_at),
+    })),
     guests: guests.map((g) => ({
       id: g.guest_id, name: g.name, email: g.email, vip: g.vip, heldBack: g.held_back,
       testAddress: isTestAddress(g.email), bounced: g.bounced,
       answer: g.answer, optedOut: g.opted_out, extras: g.extra_confirmed, unconfirmed: g.extra_unconfirmed,
       hostNote: g.host_note || null,
-      sent: sent.filter((s) => s.file_row === g.file_row)
+      result: g.result, seats: g.seats,
+      sent: sent.filter((s) => s.file_row === g.file_row && !HOST_KINDS.includes(s.kind))
         .map((s) => ({ subject: s.subject, body: s.body, status: s.status, at: iso(s.sent_at) })),
       received: received.filter((m) => m.file_row === g.file_row).map((m) => ({
         kind: m.kind, at: iso(m.received_at)!, from: m.from_address, text: m.body, note: m.note,

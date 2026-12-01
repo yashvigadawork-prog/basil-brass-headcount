@@ -52,6 +52,19 @@ export function EventView({ token }: { token: string }) {
     return () => clearInterval(timer);
   }, [sending, refresh]);
 
+  // T6: while there is work left, this open page also asks for a check, in case the timer is down.
+  const working = state.kind === "ready" &&
+    (["sending", "collecting", "closing"].includes(state.run.stage) || state.run.unsent);
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(() => {
+      fetch(`/api/runs/${encodeURIComponent(token)}/check`, { method: "POST" })
+        .catch(() => {}) // the refresh below shows if we are offline
+        .then(refresh);
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [working, token, refresh]);
+
   if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing") return <NotFoundMessage />;
   if (state.kind === "failed") {
@@ -78,13 +91,24 @@ function statusLine(run: RunView) {
   const done = toInvite.filter((g) => g.sent.some(invited)).length;
   if (run.stage === "sending") return `Sending invitations: ${done} of ${toInvite.length} sent`;
   if (run.stage === "stopped") return "Stopped. No more emails will be sent for this run.";
-  if (run.stage === "closing") return "Closing";
-  if (run.stage === "done") return "Done";
+  if (run.stage === "closing") return "Closing: waiting for the last replies to be read";
+  if (run.stage === "done") return "Done. The list is closed.";
   const failed = toInvite.length - done;
   return `Invitations sent: ${done} of ${toInvite.length}${failed ? `. Could not send: ${failed}` : ""}. Collecting replies.`;
 }
 
+const RESULTS = {
+  ATTENDING: ["✓", "Attending"], WAITLISTED: ["⏳", "Waitlisted"], DECLINED: ["✕", "Declined"], NO_REPLY: ["…", "No reply"],
+} as const;
+
 function guestStatus(g: RunView["guests"][number]): [icon: string, text: string] {
+  if (g.result) {
+    const [icon, word] = RESULTS[g.result];
+    // E, U: someone we may not email again, who the host has to tell.
+    const tell = g.result === "WAITLISTED" && (g.optedOut || g.sent.some((s) => s.subject?.endsWith("We have noted your reply")));
+    return [icon, `${word}${g.seats ? `: ${g.seats} ${g.seats === 1 ? "seat" : "seats"}` : ""}${
+      tell ? ". We will not email them, so please tell them yourself" : ""}`];
+  }
   if (g.received.some((m) => m.pending)) return ["…", "Reply is being read. Use Check for replies if it stays here"];
   const extra = g.unconfirmed ? ". An extra guest is not confirmed" : "";
   const stop = g.optedOut ? ". Asked us to stop emailing" : "";
@@ -221,6 +245,70 @@ function CheckButton({ token, refresh }: { token: string; refresh: () => Promise
   );
 }
 
+function sentLine(email: RunView["hostEmails"][number] | undefined) {
+  if (email?.status === "sent") return `Sent to the host at ${time(email.at!)}`;
+  if (email?.status === "recorded") return "Test address: the report was recorded, not emailed to the host";
+  return "Report not emailed"; // S4: never "Sent" unless it really went
+}
+
+function Report({ run }: { run: RunView }) {
+  const [copied, setCopied] = useState("");
+  const report = run.report!;
+  const finalEmail = run.hostEmails.find((e) => e.kind === "E6");
+  const escalations = run.hostEmails.filter((e) => e.kind === "E7");
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(report.text);
+      setCopied("Copied.");
+    } catch {
+      setCopied("Could not copy. Select the text and copy it.");
+    }
+  }
+
+  return (
+    <section aria-labelledby="report-heading" className="flex flex-col gap-3 rounded-xl border-2 border-basil bg-panel p-4">
+      <h2 id="report-heading" className="font-display text-2xl">Final headcount</h2>
+      {report.incomplete && <p role="alert" className="font-semibold text-brick">Check before forwarding.</p>}
+      <pre data-testid="final-report" className="overflow-x-auto rounded-lg border border-slate/30 p-3 font-mono text-sm">
+        {report.text}
+      </pre>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="btn btn-primary" onClick={copy}>Copy report</button>
+        <p role="status">{copied}</p>
+      </div>
+      <p className="font-semibold">{sentLine(finalEmail)}</p>
+      <p>Not sent to the caterer. Check it, then forward it yourself.</p>
+
+      <div data-testid="escalations" className="flex flex-col gap-2">
+        {escalations.map((e) => (
+          <div key={e.subject} className="rounded-lg border border-brick px-3 py-2 wrap-anywhere">
+            <p className="font-semibold">{e.subject}</p>
+            <p className="whitespace-pre-wrap text-sm">{e.body}</p>
+          </div>
+        ))}
+      </div>
+
+      <details>
+        <summary className="flex min-h-11 cursor-pointer items-center underline">
+          Emails to the host ({run.hostEmails.length})
+        </summary>
+        <ul className="flex flex-col gap-3">
+          {run.hostEmails.map((e) => (
+            <li key={e.subject} className="text-sm wrap-anywhere">
+              <p className="font-semibold">{e.subject}</p>
+              <p className="text-slate">
+                To {e.to}: {e.status === "sent" ? `sent ${time(e.at!)}` : e.status === "recorded" ? "recorded, not emailed" : "not sent yet"}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap">{e.body}</p>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 function Run({ run, stale, token, refresh }: {
   run: RunView; stale: boolean; token: string; refresh: () => Promise<void>;
 }) {
@@ -241,8 +329,8 @@ function Run({ run, stale, token, refresh }: {
       <section className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
         <p role="status" data-testid="run-status" className="font-semibold">{statusLine(run)}</p>
         {stale && <p role="status">Reconnecting. This may be out of date.</p>}
-        {run.closesAt && run.stage === "collecting" && (
-          <p>Reply time in the invitation: {time(run.closesAt)}. Closing the list is not built yet.</p>
+        {run.closesAt && (run.stage === "sending" || run.stage === "collecting") && (
+          <p>The list closes at {time(run.closesAt)}. The report is made within about a minute of that.</p>
         )}
         {run.emailProblem && (
           <p role="alert" className="rounded-lg border border-brick px-3 py-2">
@@ -255,9 +343,13 @@ function Run({ run, stale, token, refresh }: {
             A corrected list replaced this run. Open it
           </Link>
         )}
-        {run.stage !== "stopped" && run.stage !== "done" && <CheckButton token={token} refresh={refresh} />}
+        {run.stage !== "stopped" && (run.stage !== "done" || run.unsent) && (
+          <CheckButton token={token} refresh={refresh} />
+        )}
         <p className="text-sm text-slate">Keep this page’s link. It is the way back to this event.</p>
       </section>
+
+      {run.report && <Report run={run} />}
 
       <section aria-labelledby="guests-heading" className="rounded-xl border border-slate/30 bg-panel p-4">
         <h2 id="guests-heading" className="font-display text-2xl">Guests</h2>

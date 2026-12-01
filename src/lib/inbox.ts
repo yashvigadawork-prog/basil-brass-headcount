@@ -1,6 +1,7 @@
 // Reads new mail, works out whose it is and saves it. Reading what a reply says comes in step 5.
 import type { Sql } from "./db.ts";
 import type { Mailbox } from "./gmail.ts";
+import { HOST_KINDS } from "./outbox.ts";
 import { isDaemon, kindOf, matcher, newText, type Invited } from "./mail-text.ts";
 
 export async function readReplies(sql: Sql, mailbox: Mailbox, sendingAddress: string) {
@@ -20,9 +21,10 @@ export async function readReplies(sql: Sql, mailbox: Mailbox, sendingAddress: st
     replacedBy: r.replaced_by, invitedAt: r.invited_at ? new Date(r.invited_at) : null,
   }));
   const sent = await sql`
-    SELECT message_id, run_id, file_row FROM outbox WHERE created_at > now() - interval '8 days'`;
+    SELECT message_id, run_id, file_row, kind FROM outbox WHERE created_at > now() - interval '8 days'`;
   const ownIds = new Set(sent.map((s) => s.message_id as string));
-  const ours = new Map(sent.filter((s) => s.file_row > 0).map((s) => [s.message_id as string, `${s.run_id}:${s.file_row}`]));
+  const ours = new Map(sent.filter((s) => s.file_row > 0 && !HOST_KINDS.includes(s.kind)) // M1: the host writing back
+    .map((s) => [s.message_id as string, `${s.run_id}:${s.file_row}`]));
   const seen = new Set((await sql`
     SELECT message_id FROM messages WHERE created_at > now() - interval '10 days'`).map((m) => m.message_id as string));
 

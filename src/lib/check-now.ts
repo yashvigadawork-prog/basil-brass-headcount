@@ -1,5 +1,6 @@
-// One check at a time: send what is waiting, read new mail, read the replies, send what follows (spec 6.3).
+// One check, in order: read new mail, read the replies, remind or close each event, send (spec 6.3).
 import type { Reader } from "./ai.ts";
+import { activeRuns, closeIfDue, queueReminders } from "./close.ts";
 import type { Sql } from "./db.ts";
 import type { Mailbox, Mailer } from "./gmail.ts";
 import { readReplies } from "./inbox.ts";
@@ -13,27 +14,45 @@ export type Checked =
   | { busy: true }
   | { busy: false; replies: number; mailboxFailed: boolean; waiting: number };
 
-type Options = { lock?: string; readLock?: string; readRuns?: string[] };
+type Options = {
+  /** The event on screen, to report how many of its replies are still unread. */
+  runId?: string;
+  now?: Date;
+  lock?: string;
+  readLock?: string;
+  /** Narrows the work, for tests. One check normally serves every event. */
+  onlyRuns?: string[];
+  budgetMs?: number;
+};
 
 export async function checkNow(
-  sql: Sql, mailer: Mailer, mailbox: Mailbox, reader: Reader, runId: string,
-  { lock = "check", readLock = "read", readRuns }: Options = {},
+  sql: Sql, mailer: Mailer, mailbox: Mailbox, reader: Reader,
+  { runId, now, lock = "check", readLock = "read", onlyRuns, budgetMs = 50_000 }: Options = {},
 ): Promise<Checked> {
   const done = await withLock(sql, lock, 180, COOLDOWN_SECONDS, async (): Promise<Checked> => {
-    await sendQueue(sql, mailer, runId, 30_000);
+    // Taken before the mailbox is read, so a list only closes after mail from past its closing time was looked for.
+    const startedAt = now ?? new Date();
+    const deadline = Date.now() + budgetMs; // T8: what is left over goes in the next check
+    const runs = await activeRuns(sql, onlyRuns);
     let replies = 0;
     let mailboxFailed = false;
-    try {
-      ({ replies } = await readReplies(sql, mailbox, mailer.address));
-    } catch (error) {
-      console.error("mailbox check failed", (error as Error).message); // S6
-      mailboxFailed = true;
+    if (runs.length > 0) {
+      try {
+        ({ replies } = await readReplies(sql, mailbox, mailer.address));
+      } catch (error) {
+        console.error("mailbox check failed", (error as Error).message); // S6
+        mailboxFailed = true;
+      }
+      await readPending(sql, reader, { runIds: onlyRuns, lock: readLock, budgetMs: budgetMs / 2 });
     }
-    // One mailbox serves every event, so replies for other runs are read here too.
-    const result = await readPending(sql, reader, { runIds: readRuns, lock: readLock });
-    for (const id of new Set([runId, ...(result?.runs ?? [])])) await sendQueue(sql, mailer, id, 30_000);
+    for (const id of runs) {
+      const state = await closeIfDue(sql, id, { now: startedAt, mailboxFailed });
+      // With the mailbox unread, a guest who has said no might still be reminded. So wait.
+      if (state === "open" && !mailboxFailed) await queueReminders(sql, id, startedAt);
+    }
+    for (const id of runs) await sendQueue(sql, mailer, id, Math.max(5_000, deadline - Date.now()));
     const [left] = await sql`
-      SELECT count(*)::int AS n FROM messages WHERE run_id = ${runId} AND kind = 'reply' AND read_at IS NULL`;
+      SELECT count(*)::int AS n FROM messages WHERE run_id = ${runId ?? null} AND kind = 'reply' AND read_at IS NULL`;
     return { busy: false, replies, mailboxFailed, waiting: left.n };
   });
   return done ?? { busy: true };

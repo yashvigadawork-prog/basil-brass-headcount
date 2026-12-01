@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { forgetActive } from "@/lib/active";
 import { aiKey } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { gmailCredentials, gmailMailer } from "@/lib/gmail";
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
     const run = await createRun(sql, { event, guests, print: fingerprint(upload.bytes), mode });
     // W5: invitations go out after the answer, so closing the page does not stop them.
     if (!run.existing) {
+      forgetActive(); // the next timer call must see this event
       after(async () => {
         const mailer = gmailMailer(credentials);
         try {

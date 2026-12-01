@@ -5,6 +5,9 @@ import { guestEmail, replyAddress, type Email, type GuestKind } from "./emails.t
 import type { Mailer } from "./gmail.ts";
 
 export const DAILY_CAP = 450; // W11
+/** Emails to the host. Some carry a guest's file row, but a reply to them is never that guest's. */
+export const HOST_KINDS = ["E6", "E7", "E8", "E9"];
+const CLOSING_KINDS = ["E5", "E6", "E7", "E9", "E10"];
 const MAX_ATTEMPTS = 4; // S3: the first try and 3 retries
 
 export type Failure = "auth" | "limit" | "rejected" | "temporary" | "unknown";
@@ -33,7 +36,10 @@ export async function sentToday(sql: Sql) {
   return row.n as number;
 }
 
-type Row = { id: string; to_address: string; message_id: string; attempts: number };
+type Row = { id: string; kind: string; to_address: string; message_id: string; attempts: number };
+
+// S4: the host must get the report, so a passing fault never makes us give up on it.
+const givesUp = (row: { kind: string; attempts: number }) => row.attempts >= MAX_ATTEMPTS && row.kind !== "E6";
 
 /**
  * Records a test address, or really sends. The text is saved first, so a crash leaves a record.
@@ -50,7 +56,7 @@ export async function deliver(sql: Sql, mailer: Mailer, row: Row, email: Email, 
   } catch (error) {
     const why = sendFailure(error);
     console.error(`email ${row.id} not sent: ${why}`, (error as Error).message);
-    const givenUp = why === "rejected" || (why === "temporary" && row.attempts >= MAX_ATTEMPTS);
+    const givenUp = why === "rejected" || (why === "temporary" && givesUp(row));
     // "unknown" stays "sending" until recover() has looked in the Sent folder.
     const status = givenUp ? "failed" : why === "unknown" ? "sending" : "queued";
     // A bad password or a daily limit says nothing about this email, so it does not use up a try.
@@ -67,7 +73,7 @@ export async function deliver(sql: Sql, mailer: Mailer, row: Row, email: Email, 
 /** S5: settles rows a dropped connection or a crash left half done. */
 async function recover(sql: Sql, mailer: Mailer, runId: string) {
   const stuck = await sql`
-    SELECT id, message_id, attempts FROM outbox
+    SELECT id, kind, message_id, attempts FROM outbox
     WHERE run_id = ${runId} AND status = 'sending' AND claimed_at < now() - interval '2 minutes'`;
   for (const row of stuck) {
     let sent: boolean;
@@ -77,7 +83,7 @@ async function recover(sql: Sql, mailer: Mailer, runId: string) {
       console.error("sent folder check failed", (error as Error).message);
       return; // not knowing is safer than sending twice
     }
-    const status = sent ? "sent" : row.attempts >= MAX_ATTEMPTS ? "failed" : "queued";
+    const status = sent ? "sent" : givesUp(row as Row) ? "failed" : "queued";
     await sql`
       UPDATE outbox SET status = ${status}, sent_at = CASE WHEN ${sent}::boolean THEN claimed_at END,
         problem = CASE WHEN ${sent}::boolean THEN NULL ELSE problem END
@@ -108,24 +114,33 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
       WHERE status = 'queued' AND id = (
         SELECT o.id FROM outbox o JOIN runs r ON r.id = o.run_id
         WHERE o.run_id = ${runId} AND o.status = 'queued' AND o.id > ${after}
-          AND r.stage IN ('sending', 'collecting', 'closing')
+          AND (r.stage IN ('sending', 'collecting', 'closing')
+            OR (r.stage = 'done' AND o.kind IN ('E5', 'E6', 'E7', 'E9', 'E10', 'E12')))
+          -- No reminder at or after close, or once the guest has replied.
+          AND (o.kind NOT IN ('E2', 'E3') OR (now() < r.closes_at AND NOT EXISTS (
+            SELECT 1 FROM messages m WHERE m.run_id = o.run_id AND m.file_row = o.file_row AND m.kind = 'reply')))
         ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED)
       RETURNING *`;
     if (!row) break;
     after = row.id;
+    const now = new Date();
+    const toHost = HOST_KINDS.includes(row.kind);
     const [info] = await sql`
       SELECT r.event_id, r.event_name, r.window_minutes, r.closes_at, g.name, g.reply_token,
         g.answer, g.opted_out, g.extra_confirmed, g.extra_unconfirmed
-      FROM runs r JOIN guests g ON g.run_id = r.id AND g.file_row = ${row.file_row}
+      FROM runs r LEFT JOIN guests g ON g.run_id = r.id AND g.file_row = ${row.file_row}
       WHERE r.id = ${runId}`;
-    const now = new Date();
     const closes = info.closes_at ? new Date(info.closes_at) : new Date(now.getTime() + info.window_minutes * 60_000);
-    const email = guestEmail(row.kind as GuestKind, {
-      eventId: info.event_id, eventName: info.event_name, guestName: info.name, closes,
-      extras: info.extra_confirmed, unconfirmed: info.extra_unconfirmed,
-      coming: info.answer === "yes", optedOut: info.opted_out,
-    });
-    const why = await deliver(sql, mailer, row as Row, email, replyAddress(mailer.address, info.reply_token));
+    // Closing emails were written when the list closed. The rest are written now, from what is true now,
+    // so a retried invitation gets a fresh reply time (2.1).
+    const email = CLOSING_KINDS.includes(row.kind) ? { subject: row.subject as string, text: row.body as string }
+      : guestEmail(row.kind as GuestKind, {
+        eventId: info.event_id, eventName: info.event_name, guestName: info.name, closes,
+        extras: info.extra_confirmed, unconfirmed: info.extra_unconfirmed,
+        coming: info.answer === "yes", optedOut: info.opted_out,
+      });
+    const why = await deliver(sql, mailer, row as Row, email,
+      toHost ? undefined : replyAddress(mailer.address, info.reply_token));
     if (!why) await startClock(sql, runId, now);
     else if (why === "auth" || why === "limit") {
       await sql`UPDATE outbox SET problem = ${PROBLEMS[why]} WHERE run_id = ${runId} AND status = 'queued'`;

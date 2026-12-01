@@ -179,7 +179,7 @@ test("only one check runs at a time, and a broken mailbox is reported (W7, S6)",
   const broken: Mailbox = { fetchNew: async () => { throw new Error("pretend IMAP outage"); } };
   const noAi = async () => { throw new Error("no reply should need reading here"); };
   const results = await Promise.all([1, 2].map(() =>
-    checkNow(sql, gmail.mailer, broken, noAi, run.id, { lock: tag, readLock: `${tag}-read`, readRuns: [run.id] })));
+    checkNow(sql, gmail.mailer, broken, noAi, { lock: tag, readLock: `${tag}-read`, onlyRuns: [run.id] })));
   assert.equal(results.filter((r) => r.busy).length, 1);
   assert.ok(results.some((r) => !r.busy && r.mailboxFailed));
   assert.equal(gmail.sent.length, 1);
