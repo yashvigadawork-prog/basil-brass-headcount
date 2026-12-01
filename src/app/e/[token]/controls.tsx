@@ -137,7 +137,7 @@ export function StopButton({ token, refresh }: { token: string; refresh: () => P
   return (
     <div className="flex flex-col items-start gap-2">
       {asking ? (
-        <div role="group" aria-labelledby="stop-question" className="flex flex-col gap-2 rounded-lg border border-brick p-3">
+        <div role="group" aria-labelledby="stop-question" className="flex flex-col gap-2 border-t border-brick pt-3">
           <p id="stop-question" className="font-semibold">Stop this event? No more emails will go out, and it cannot be restarted.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn border-brick bg-brick text-white" onClick={stop} disabled={stopping}>

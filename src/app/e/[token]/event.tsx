@@ -65,7 +65,12 @@ export function EventView({ token }: { token: string }) {
   const eventId = state.kind === "ready" ? state.run.eventId : null;
   const eventName = state.kind === "ready" ? state.run.eventName : null;
   useEffect(() => {
-    if (eventId && eventName) remember({ token, eventId, eventName });
+    if (!eventId || !eventName) return;
+    remember({ token, eventId, eventName });
+    document.title = `${eventId} ${eventName} | Basil & Brass`;
+    return () => {
+      document.title = "Basil & Brass headcount";
+    };
   }, [token, eventId, eventName]);
 
   // Follow the invitations as they go out.
@@ -142,7 +147,9 @@ function Run({ run, loadedAt, announce, stale, token, refresh }: Extract<State, 
       <section aria-label="Where the event is" className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
         <StageBar stage={run.stage} />
         <p role="status" data-testid="run-status" className="font-semibold">{statusLine(run)}</p>
-        {stale && <p role="status" className="font-semibold text-brick">Reconnecting. This may be out of date.</p>}
+        <p role="status" className={stale ? "font-semibold text-brick" : "sr-only"}>
+          {stale ? "Reconnecting. This may be out of date." : ""}
+        </p>
         {run.closesAt && live && (
           <div>
             {run.stage !== "closing" && <Countdown closesAt={run.closesAt} />}
@@ -158,7 +165,7 @@ function Run({ run, loadedAt, announce, stale, token, refresh }: Extract<State, 
 
       {run.report && <Report run={run} />}
 
-      <div className="grid items-start gap-4 md:grid-cols-[3fr_2fr]">
+      <div className="grid items-start gap-4 *:min-w-0 md:grid-cols-[3fr_2fr]">
         <RoomPanel state={state} capacity={run.capacity} />
         <SidePanel state={state} needs={needsYou(run, state, loadedAt)}>
           {(live || run.unsent) && run.stage !== "stopped" && (

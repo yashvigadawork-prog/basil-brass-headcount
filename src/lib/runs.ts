@@ -31,6 +31,8 @@ export type RunView = {
   report: { text: string; incomplete: boolean; closedAt: string } | null;
   /** The report, escalations and check notices, with their full text (F18). */
   hostEmails: (SentEmail & { kind: "E6" | "E7" | "E9"; to: string })[];
+  /** Mail naming this event from addresses not on the list. Not opened and not counted. */
+  strangers: { from: string; at: string }[];
   /** Another run with the same event ID is still going. Its link is not given out. */
   otherRunActive: boolean;
   /** W9: false once the list has closed or stopped. */
@@ -165,6 +167,7 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     canAddReply: (run.stage === "sending" || run.stage === "collecting") &&
       (!run.closes_at || new Date(run.closes_at) > new Date()),
     unsent: sent.some((s) => s.status === "queued" || s.status === "sending"),
+    strangers: received.filter((m) => m.kind === "unmatched").map((m) => ({ from: m.from_address, at: iso(m.received_at)! })),
     otherRunActive: others.n > 0 && ["sending", "collecting", "closing"].includes(run.stage),
     report: run.report ? { text: run.report, incomplete: run.incomplete, closedAt: iso(run.closed_at)! } : null,
     hostEmails: sent.filter((s) => HOST_KINDS.includes(s.kind)).map((s) => ({

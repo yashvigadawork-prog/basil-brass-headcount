@@ -130,3 +130,39 @@ test("a reply after the reply time is kept but not counted, and cannot be added 
   assert.equal(view.canAddReply, false);
   assert.equal(await addReply(sql, run.id, "G001", "yes"), false);
 });
+
+test("a lone thumbs-down is asked about, never treated as a no (M24)", async () => {
+  const run = await newRun("emoji", [real("emoji1")]);
+  asked.length = 0;
+  await say(run, "G001", "👎");
+  assert.equal(asked.length, 0); // the AI is not consulted
+  assert.deepEqual(emailsTo(real("emoji1")), ["Invitation: Test dinner", "Please confirm: are you coming?"]);
+  assert.equal((await getRun(sql, run.token))!.guests[0].answer, "unclear");
+});
+
+test("a rush of replies is read together, in order for each guest, and one stuck reply holds up nobody", async () => {
+  const run = await newRun("rush", Array.from({ length: 8 }, (_, i) => real(`rush${i}`)));
+  for (let i = 1; i <= 8; i++) await addReply(sql, run.id, `G00${i}`, i === 2 ? "stuck" : "maybe");
+  await addReply(sql, run.id, "G001", "yes");
+  const flaky: Reader = async (text, lastAsked) => {
+    if (text === "stuck") throw new AiUnavailable("pretend");
+    return reader(text, lastAsked);
+  };
+  const result = await readPending(sql, flaky, { runIds: [run.id], lock: `${tag}-rush` });
+  assert.deepEqual([result?.read, result?.aiFailed], [8, true]);
+  const guests = (await getRun(sql, run.token))!.guests;
+  assert.deepEqual(guests.map((g) => g.answer), ["yes", null, "unclear", "unclear", "unclear", "unclear", "unclear", "unclear"]);
+  assert.equal(guests[1].received[0].pending, true);
+});
+
+test("a guest never gets more than 6 emails in one event, whatever goes wrong", async () => {
+  const run = await newRun("six", [real("six1")]); // 1 invitation sent
+  for (let i = 0; i < 8; i++) {
+    await sql`
+      INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
+      VALUES (${run.id}, 2, 'E11', ${`${tag}-six-${i}`}, ${real("six1")}, ${`<${tag}-six-${i}@x>`})`;
+  }
+  await sendQueue(sql, mailer, run.id);
+  await sendQueue(sql, mailer, run.id);
+  assert.equal(emailsTo(real("six1")).length, 6);
+});

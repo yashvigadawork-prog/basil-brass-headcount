@@ -107,7 +107,7 @@ export function Start() {
       <div
         className={`flex flex-col items-center gap-4 rounded-xl border-2 border-dashed bg-panel px-4 text-center ${
           state.kind === "ready" || state.kind === "errors" ? "py-6" : "py-12"
-        } ${dragging ? "border-basil bg-basil/10" : "border-slate/50"}`}
+        } ${dragging ? "border-basil bg-basil/10" : "border-slate"}`}
       >
         <p>{dragging ? "Drop the file to check it" : "Drop your guest list here (.xlsx)"}</p>
         <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
@@ -172,7 +172,7 @@ function Warnings({ warnings }: { warnings: string[] }) {
   return (
     <ul className="flex flex-col gap-2">
       {warnings.map((w) => (
-        <li key={w} className="rounded-lg border border-brass bg-panel px-3 py-2">
+        <li key={w} className="border-t border-brass-text pt-2">
           <span className="font-semibold text-brass-text">Note: </span>
           {w}
         </li>

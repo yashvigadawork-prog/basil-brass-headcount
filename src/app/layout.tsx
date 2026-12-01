@@ -6,7 +6,7 @@ const body = Hanken_Grotesk({ variable: "--font-hanken", subsets: ["latin"] });
 const display = Marcellus({ variable: "--font-marcellus", subsets: ["latin"], weight: "400" });
 
 export const metadata: Metadata = {
-  title: "Basil & Brass",
+  title: "Basil & Brass headcount",
   description: "Get a headcount you can trust.",
 };
 

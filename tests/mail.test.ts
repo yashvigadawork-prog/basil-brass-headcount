@@ -1,7 +1,7 @@
 // Email wording and incoming-mail rules. No network, no database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileErrors, formatTime, invitation, replyAddress } from "../src/lib/emails.ts";
+import { ASK_LINE, fileErrors, formatTime, invitation, replyAddress } from "../src/lib/emails.ts";
 import { sendFailure } from "../src/lib/outbox.ts";
 import { kindOf, matcher, newText, readSource, type Invited, type MailHead } from "../src/lib/mail-text.ts";
 
@@ -18,6 +18,7 @@ test("the invitation greets by name, asks all three questions and starts with th
   const email = invitation({ eventId: "EV-01", eventName: "Annual Client Dinner", guestName: "Neha Joshi", closes: at(32) });
   assert.equal(email.subject, "[EV-01] Invitation: Annual Client Dinner");
   assert.match(email.text, /^Hi Neha Joshi,/);
+  assert.match(email.text, /Warm regards,\nThe Basil & Brass team$/);
   for (const asked of ["Are you coming?", "bringing anyone?", "dietary requirements?", "Please reply by 1 Dec, 4:02 pm IST."]) {
     assert.ok(email.text.includes(asked), asked);
   }
@@ -53,10 +54,13 @@ test("answers typed inside the quoted text are not lost (M11)", () => {
 });
 
 test("only obvious automatic mail is set aside (M6, M6a, M7, M8)", () => {
-  const mail = { from: "neha@acme.com", subject: "Re: [EV-01] Invitation", contentType: "text/plain", delayed: false, calendar: false };
+  const mail = { from: "neha@acme.com", subject: "Re: [EV-01] Invitation", contentType: "text/plain", delayed: false, calendar: false, text: "I am out of the office until Monday." };
   assert.equal(kindOf(mail), "reply");
   assert.equal(kindOf({ ...mail, subject: "Automatic reply: [EV-01] Invitation" }), "auto");
   assert.equal(kindOf({ ...mail, subject: "Out of office" }), "auto");
+  // An automated answer under an "automatic" subject still reaches the AI (M6a).
+  assert.equal(kindOf({ ...mail, subject: "Automatic reply: [EV-01]", text: "Yes, I will attend." }), "reply");
+  assert.equal(kindOf({ ...mail, subject: "Auto: RSVP", text: "I cannot attend." }), "reply");
   assert.equal(kindOf({ ...mail, from: "mailer-daemon@googlemail.com" }), "bounce");
   assert.equal(kindOf({ ...mail, from: "mailer-daemon@googlemail.com", delayed: true }), "notice");
   assert.equal(kindOf({ ...mail, contentType: 'multipart/report; report-type="disposition-notification"' }), "notice");
@@ -128,4 +132,24 @@ test("send errors: only a refused recipient or message is permanent (S1 to S4)",
   assert.equal(sendFailure({ responseCode: 550, command: "MAIL FROM", response: "550 sender" }), "temporary");
   assert.equal(sendFailure({ responseCode: 421, command: "DATA", response: "421 later" }), "temporary");
   assert.equal(sendFailure({ code: "ETIMEDOUT", command: "CONN" }), "unknown");
+});
+
+test("our own email pasted back is cut, but answers typed between quoted lines are kept", () => {
+  const pasted = `Yes please\n\nHi Neha,\n\nYou're invited to Dinner, and we would love to have you with us.\n\n${ASK_LINE}\n1. Are you coming?`;
+  assert.equal(newText(pasted), "Yes please\n\nHi Neha,");
+  const inline = newText(`See below\n> ${ASK_LINE}\n> 1. Are you coming?\nYes\n> 2. Anyone with you?\nMy wife`);
+  assert.match(inline, /See below[\s\S]*Yes[\s\S]*My wife/);
+  assert.doesNotMatch(inline, /Are you coming/);
+});
+
+test("a host who is also a guest, replying to the report, is not read as a guest reply (M1)", () => {
+  const match = matcher([guest({})], new Map(), US, new Set(["<report@bb>"]));
+  assert.equal(match(head({ refs: ["<report@bb>"] })), null);
+  assert.equal(match(head({ refs: ["<report@bb>"], recipients: ["events+0123456789abcdef@gmail.com"] }))?.guest.fileRow, 2);
+});
+
+test("when Gmail says slow down, no guest loses a try", () => {
+  assert.equal(sendFailure({ responseCode: 421, command: "DATA", response: "421-4.7.0 Try again later" }), "limit");
+  assert.equal(sendFailure({ responseCode: 454, command: "AUTH", response: "454 4.7.0 Too many login attempts" }), "limit");
+  assert.equal(sendFailure({ responseCode: 451, command: "DATA", response: "451 4.3.0 Mail server temporarily unavailable" }), "temporary");
 });

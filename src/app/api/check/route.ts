@@ -1,6 +1,6 @@
 import { isTestAddress } from "@/lib/check-file";
 import { db } from "@/lib/db";
-import { DAILY_CAP, sentToday } from "@/lib/outbox";
+import { INVITE_CAP, sentToday } from "@/lib/outbox";
 import { findPrevious, fingerprint, type Previous } from "@/lib/runs";
 import { failure, readUpload, wrongMethod, type Failure } from "@/lib/upload-request";
 
@@ -29,8 +29,8 @@ export async function POST(request: Request) {
 
     const testGuests = guests.filter((g) => isTestAddress(g.email)).length;
     const used = sql ? await sentToday(sql).catch(() => 0) : 0;
-    if (used + guests.length - testGuests > DAILY_CAP) { // W12
-      warnings.push(`This list could pass the daily limit of ${DAILY_CAP} emails. ${used} were sent in the last 24 hours, so some invitations may wait.`);
+    if (used + guests.length - testGuests > INVITE_CAP) { // W12
+      warnings.push(`This list could pass the daily limit of ${INVITE_CAP} invitations. ${used} emails were sent in the last 24 hours, so some invitations may wait.`);
     }
 
     return Response.json({

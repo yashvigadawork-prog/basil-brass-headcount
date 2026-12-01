@@ -76,11 +76,17 @@ function Timeline({ guest: g }: { guest: GuestView }) {
   );
 }
 
-function AddReply({ token, guest, refresh }: { token: string; guest: string; refresh: () => Promise<void> }) {
+function AddReply({ token, guest, refresh, announce }: {
+  token: string; guest: string; refresh: () => Promise<void>; announce: (text: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setShown] = useState("");
+  const setMessage = (value: string) => {
+    setShown(value);
+    announce(value && `${guest}: ${value}`);
+  };
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -115,14 +121,14 @@ function AddReply({ token, guest, refresh }: { token: string; guest: string; ref
         <form onSubmit={save} className="flex w-full flex-col items-start gap-2">
           <label htmlFor={`reply-${guest}`} className="text-sm">What did {guest} say?</label>
           <textarea id={`reply-${guest}`} rows={3} maxLength={4000} value={text}
-            onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border border-slate/50 bg-panel p-2" />
+            onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border border-slate bg-panel p-2" />
           <p className="text-sm text-slate">
             It is read like an email reply, and the guest may get an email back. Test addresses are not emailed.
           </p>
           <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Reading…" : "Save reply"}</button>
         </form>
       )}
-      <p role="status" className="text-sm">{message}</p>
+      {message && <p className="text-sm">{message}</p>}
     </div>
   );
 }
@@ -132,6 +138,7 @@ export function Guests({ run, groupOf, final, token, refresh }: {
 }) {
   const [filter, setFilter] = useState<Group | "all">("all");
   const [search, setSearch] = useState("");
+  const [said, setSaid] = useState("");
   const wanted = search.trim().toLowerCase();
   const shown = run.guests.filter((g) =>
     (filter === "all" || groupOf(g) === filter) && `${g.id} ${g.name} ${g.email}`.toLowerCase().includes(wanted));
@@ -144,6 +151,7 @@ export function Guests({ run, groupOf, final, token, refresh }: {
   return (
     <section aria-labelledby="guests-heading" className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
       <h2 id="guests-heading" className="font-display text-2xl">Guests</h2>
+      <p role="status" className="sr-only">{said}</p>
       <div role="group" aria-label="Show a group" className="flex flex-wrap gap-2">
         {choices.map((c) => (
           <button key={c.key} type="button" aria-pressed={filter === c.key} onClick={() => setFilter(c.key)}
@@ -155,7 +163,7 @@ export function Guests({ run, groupOf, final, token, refresh }: {
       <label className="flex flex-col gap-1 text-sm">
         Search guests
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          className="min-h-11 rounded-lg border border-slate/50 bg-panel px-3 text-base" />
+          className="min-h-11 w-full min-w-0 rounded-lg border border-slate bg-panel px-3 text-base" />
       </label>
       {shown.length === 0 && <p role="status">No guests match. Choose All or clear the search.</p>}
       <ul className="divide-y divide-slate/20">
@@ -177,7 +185,7 @@ export function Guests({ run, groupOf, final, token, refresh }: {
               {g.testAddress && <p className="text-sm text-slate">Test address: recorded, not emailed</p>}
               {g.hostNote && <p className="text-sm">From their reply: {g.hostNote}</p>}
               <Timeline guest={g} />
-              {run.canAddReply && <AddReply token={token} guest={g.id} refresh={refresh} />}
+              {run.canAddReply && <AddReply token={token} guest={g.id} refresh={refresh} announce={setSaid} />}
             </li>
           );
         })}

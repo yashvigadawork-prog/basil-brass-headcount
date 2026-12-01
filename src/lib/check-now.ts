@@ -8,7 +8,8 @@ import { withLock } from "./lock.ts";
 import { sendQueue } from "./outbox.ts";
 import { readPending } from "./read-pending.ts";
 
-const COOLDOWN_SECONDS = 5; // pressing the button repeatedly must not mean repeated Gmail sign-ins
+// However many pages are open, and however often the button is pressed, Gmail is signed in to this rarely.
+const COOLDOWN_SECONDS = 15;
 
 export type Checked =
   | { busy: true }

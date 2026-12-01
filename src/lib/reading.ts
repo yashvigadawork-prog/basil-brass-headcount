@@ -10,6 +10,14 @@ export type Reading = {
   note_for_host: string;
 };
 
+/**
+ * M6 and M6a: set aside only when it is automatic AND answers nothing. The AI also marks real answers
+ * written by software as automatic, so that mark alone must never discard one.
+ */
+export const isNonAnswer = (r: Reading) =>
+  r.auto_reply && r.attendance === "not_mentioned" && r.extra_guests.status !== "stated" &&
+  r.dietary.status === "not_mentioned" && !r.opt_out;
+
 /** S8: what a reply counts as when the AI twice answers in the wrong shape. */
 export const UNREADABLE: Reading = {
   auto_reply: false, attendance: "unclear",

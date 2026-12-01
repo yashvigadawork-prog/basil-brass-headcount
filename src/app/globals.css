@@ -26,11 +26,18 @@
     outline: 3px solid var(--color-text);
     outline-offset: 2px;
   }
+  p, li, legend, summary {
+    text-wrap: pretty;
+  }
+  main {
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
 }
 
 @layer components {
   .btn {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border-2 border-basil px-5 font-semibold;
+    @apply inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center rounded-lg border-2 border-basil px-5 text-center font-semibold;
   }
   .btn-primary {
     @apply bg-basil text-white;

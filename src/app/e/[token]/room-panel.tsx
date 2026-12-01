@@ -38,7 +38,7 @@ export function RoomPanel({ state, capacity }: { state: ReturnType<typeof room>;
       )}
 
       {state.waitlist.length > 0 && (
-        <p className="rounded-lg border border-plum px-3 py-2 wrap-anywhere">
+        <p className="border-t border-plum pt-3 wrap-anywhere">
           <b className="text-plum">By the door (waitlist): </b>
           {state.waitlist.map((g) => `${g.id} ${g.name}, party of ${g.extras + 1}`).join("; ")}
         </p>
@@ -63,9 +63,12 @@ export function SidePanel({ state, needs, children }: {
       <section aria-labelledby="needs-heading" className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
         <h2 id="needs-heading" className="font-display text-2xl">Needs you</h2>
         {needs.length === 0 ? <p>Nothing right now</p> : (
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-slate/30">
             {needs.map((n) => (
-              <li key={n.key} className="rounded-lg border border-brass px-3 py-2 wrap-anywhere">{n.text}</li>
+              <li key={n.key} className="flex gap-2 py-2 wrap-anywhere">
+                <span aria-hidden="true" className="mt-2 size-2 shrink-0 rounded-full bg-brass-text" />
+                <span>{n.text}</span>
+              </li>
             ))}
           </ul>
         )}

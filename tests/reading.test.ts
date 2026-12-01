@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { AiUnavailable, forAi, geminiReader } from "../src/lib/ai.ts";
 import { decide, describe, NOBODY, type GuestState } from "../src/lib/decide.ts";
 import { guestEmail, type GuestFacts } from "../src/lib/emails.ts";
-import { parseReading, UNREADABLE, type Reading } from "../src/lib/reading.ts";
+import { isNonAnswer, parseReading, UNREADABLE, type Reading } from "../src/lib/reading.ts";
 
 type Over = {
   attendance?: Reading["attendance"]; extra?: [Reading["extra_guests"]["status"], number, boolean?];
@@ -105,10 +105,10 @@ test("every guest email greets by name and starts its subject with the event ID"
     assert.match(email.text, /^Hi Neha,\n/, kind);
   }
   assert.match(guestEmail("E4b", facts).text, /Confirmed extra guests so far: 1\./);
-  assert.match(guestEmail("E11", facts).text, /Extra guests: 1\. Unconfirmed extra guests are not included\./);
-  assert.match(guestEmail("E12", { ...facts, coming: false }).text, /you are not coming to Dinner\. This is the last email/);
+  assert.match(guestEmail("E11", facts).text, /Extra guests: 1\. Guests who are not yet confirmed are not included\./);
+  assert.match(guestEmail("E12", { ...facts, coming: false }).text, /will not be joining us for Dinner[\s\S]*last email/);
   assert.match(guestEmail("E12", { ...facts, coming: false, optedOut: true }).text, /noted your request\. This is the last email/);
-  assert.match(guestEmail("E12", { ...facts, optedOut: true }).text, /would like to come[\s\S]*not confirmed yet/);
+  assert.match(guestEmail("E12", { ...facts, optedOut: true }).text, /would like to join us[\s\S]*not confirmed yet[\s\S]*last email/);
 });
 
 test("the AI answer must have exactly the right shape", () => {
@@ -152,4 +152,13 @@ test("a wrong shape is retried once, then counts as unclear (S8)", async () => {
   const always = pretend(() => new Response(JSON.stringify({ candidates: [] })));
   assert.deepEqual(await always.reader("No", "invite"), UNREADABLE);
   assert.equal(always.asked.length, 2);
+});
+
+test("an automatic message is set aside only when it answers nothing (M6, M6a)", () => {
+  assert.equal(isNonAnswer(reading({ auto: true })), true);
+  for (const answered of [
+    reading({ auto: true, attendance: "yes" }), reading({ auto: true, attendance: "no" }),
+    reading({ auto: true, attendance: "unclear" }), reading({ auto: true, extra: ["stated", 1] }),
+    reading({ auto: true, optOut: true }), reading({ auto: true, food: [veg()] }), reading(),
+  ]) assert.equal(isNonAnswer(answered), false, JSON.stringify(answered));
 });

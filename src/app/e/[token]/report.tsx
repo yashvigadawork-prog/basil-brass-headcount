@@ -19,7 +19,7 @@ export function Report({ run }: { run: RunView }) {
       <h2 id="report-heading" className="font-display text-2xl">Final headcount</h2>
       {report.incomplete && <p role="alert" className="font-semibold text-brick">Check before forwarding.</p>}
       <pre data-testid="final-report"
-        className="overflow-x-auto rounded-lg border border-slate/30 p-3 font-mono text-sm whitespace-pre-wrap">
+        className="bg-page p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
         {report.text}
       </pre>
       <CopyButton label="Copy report" text={() => report.text} className="btn btn-primary" />
@@ -28,7 +28,7 @@ export function Report({ run }: { run: RunView }) {
 
       <div data-testid="escalations" className="flex flex-col gap-2">
         {escalations.map((e) => (
-          <div key={e.subject} className="rounded-lg border border-brick px-3 py-2 wrap-anywhere">
+          <div key={e.subject} className="border-t border-brick pt-2 wrap-anywhere">
             <p className="font-semibold">{e.subject}</p>
             <p className="whitespace-pre-wrap text-sm">{e.body}</p>
           </div>

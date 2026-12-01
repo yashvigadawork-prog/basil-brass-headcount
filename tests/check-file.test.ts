@@ -132,3 +132,21 @@ test("the host can be emailed only when the event ID and host address are both u
   assert.equal(await hostOf(book([GUEST], [eventWith(0, "[EV]")])), undefined);
   assert.equal(await hostOf(book([GUEST], [eventWith(0, "")])), undefined);
 });
+
+test("F11, F12: a saved formula value and a linked email cell are read as their text", async () => {
+  const linked = { formula: 'HYPERLINK("mailto:asha@company.in","asha@company.in")', saved: "asha@company.in" };
+  assert.equal((await passes(book([guestWith(2, linked)]))).guests[0].email, "asha@company.in");
+});
+
+test("a file with shared text and styles, as Excel saves it, reads the same", async () => {
+  const bytes = xlsx({ Guests: [G, GUEST, ["G002", "  हर्ष  Patil ", "harsh@company.in", " NO "]], Event: [E, EVENT] }, { shared: true });
+  const result = await passes(bytes);
+  assert.deepEqual(result.guests.map((g) => [g.id, g.name, g.email, g.vip]),
+    [["G001", "Asha Rao", "asha@company.in", true], ["G002", "हर्ष Patil", "harsh@company.in", false]]);
+  assert.equal(result.event.capacity, 3);
+});
+
+test("invisible characters pasted into cells are removed before checking and sending", async () => {
+  const result = await passes(book([guestWith(2, "\u200Basha@company.in\uFEFF")], [eventWith(3, "host@company\u200B.in")]));
+  assert.deepEqual([result.guests[0].email, result.event.hostEmail], ["asha@company.in", "host@company.in"]);
+});

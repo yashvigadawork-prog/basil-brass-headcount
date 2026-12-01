@@ -28,8 +28,11 @@ const fileIssue = (message: string): Issue => ({ sheet: null, row: null, column:
 const reject = (message: string, wrongType?: true): CheckResult =>
   ({ ok: false, warnings: [], errors: [fileIssue(message)], ...(wrongType && { wrongType }) });
 
+// Text pasted from the web can carry invisible characters, which would pass the checks and then fail to send.
+const INVISIBLE = /[\u00AD\u200B-\u200F\u2060\uFEFF]/g;
 const text = (value: unknown) =>
-  value === null || value === undefined ? "" : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).trim();
+  value === null || value === undefined ? ""
+    : value instanceof Date ? value.toISOString().slice(0, 10) : String(value).replace(INVISIBLE, "").trim();
 const key = (value: unknown) => text(value).toLowerCase().replace(/\s+/g, ""); // F6
 const oneLine = (value: string) => value.replace(/\s+/g, " ");
 

@@ -5,6 +5,8 @@ import { guestEmail, replyAddress, type Email, type GuestKind } from "./emails.t
 import type { Mailer } from "./gmail.ts";
 
 export const DAILY_CAP = 450; // W11
+/** New invitations stop here, so running events can still send replies, reminders and reports. */
+export const INVITE_CAP = 400;
 /** Emails to the host. Some carry a guest's file row, but a reply to them is never that guest's. */
 export const HOST_KINDS = ["E6", "E7", "E8", "E9"];
 const CLOSING_KINDS = ["E5", "E6", "E7", "E9", "E10"];
@@ -14,7 +16,7 @@ export type Failure = "auth" | "limit" | "rejected" | "temporary" | "unknown";
 
 export const PROBLEMS = {
   auth: "Gmail did not accept the sign-in. Check the app password.",
-  limit: "Gmail’s daily sending limit is reached. Try again later.",
+  limit: "Gmail is limiting how much can be sent right now. It will be tried again.",
   rejected: "Gmail rejected this address.",
   temporary: "Gmail could not send just now.",
   unknown: "The connection dropped while sending. Gmail’s Sent folder is checked before any second try.",
@@ -25,6 +27,10 @@ export function sendFailure(error: unknown): Failure {
   const e = error as { code?: string; responseCode?: number; response?: string; command?: string };
   if (e.code === "EAUTH" || e.responseCode === 534 || e.responseCode === 535) return "auth";
   if (/5\.4\.5|daily user sending (limit|quota)/i.test(e.response ?? "")) return "limit";
+  // Slow down, say: stop this pass and use up none of the guest's tries.
+  if (e.responseCode === 454 || (e.responseCode && e.responseCode < 500 && /4\.7\.0|too many|rate limit/i.test(e.response ?? ""))) {
+    return "limit";
+  }
   if (!e.responseCode) return "unknown"; // no answer from Gmail, so it may or may not have gone
   // S2: only a refusal of the recipient or the message is permanent.
   return e.responseCode >= 500 && /^(RCPT TO|DATA)/.test(e.command ?? "") ? "rejected" : "temporary";
@@ -105,10 +111,14 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
   await recover(sql, mailer, runId);
   let after = "0"; // each row is tried once per pass, and retries wait for the next check
   while (Date.now() < deadline) {
-    if (await sentToday(sql) >= DAILY_CAP) {
-      await sql`UPDATE outbox SET problem = ${PROBLEMS.cap} WHERE run_id = ${runId} AND status = 'queued'`;
-      break;
+    const used = await sentToday(sql);
+    const invitations = used < INVITE_CAP;
+    if (!invitations) {
+      await sql`
+        UPDATE outbox SET problem = ${PROBLEMS.cap}
+        WHERE run_id = ${runId} AND status = 'queued' AND (kind = 'E1' OR ${used >= DAILY_CAP}::boolean)`;
     }
+    if (used >= DAILY_CAP) break;
     const [row] = await sql`
       UPDATE outbox SET status = 'sending', claimed_at = now(), attempts = attempts + 1
       WHERE status = 'queued' AND id = (
@@ -119,6 +129,11 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
           -- No reminder at or after close, or once the guest has replied.
           AND (o.kind NOT IN ('E2', 'E3') OR (now() < r.closes_at AND NOT EXISTS (
             SELECT 1 FROM messages m WHERE m.run_id = o.run_id AND m.file_row = o.file_row AND m.kind = 'reply')))
+          AND (o.kind <> 'E1' OR ${invitations}::boolean)
+          -- A last stop against any fault or mail loop: never more than 6 emails to one guest in one event (4.1).
+          AND (o.kind IN ('E6', 'E7', 'E8', 'E9') OR (
+            SELECT count(*) FROM outbox p WHERE p.run_id = o.run_id AND p.file_row = o.file_row
+              AND p.kind NOT IN ('E6', 'E7', 'E8', 'E9') AND p.status IN ('sent', 'recorded', 'sending')) < 6)
         ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED)
       RETURNING *`;
     if (!row) break;

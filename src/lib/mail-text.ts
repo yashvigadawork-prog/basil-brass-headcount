@@ -1,5 +1,6 @@
 // Everything about incoming mail that needs no network or database (build spec 3.3, steps 1 to 3).
 import { simpleParser } from "mailparser";
+import { ASK_LINE } from "./emails.ts";
 
 export const MAX_REPLY = 4000; // M13
 
@@ -17,6 +18,9 @@ export function newText(body: string) {
   const lines = body.replace(/\r\n?/g, "\n").split("\n");
   const cut = lines.findIndex((line, i) =>
     QUOTE_START.test(line) ||
+    // Our own email pasted back with no quote marks.
+    // (Lines marked ">" are dropped below instead, so answers typed between them are kept.)
+    (!/^\s*>/.test(line) && (line.includes(ASK_LINE) || /^\s*You're invited to .+, and we would love/.test(line))) ||
     // Gmail and Apple Mail: "On <date> <name> wrote:", sometimes wrapped over three lines.
     (/^\s*On\s/.test(line) && lines.slice(i, i + 3).some((l) => /wrote:\s*$/.test(l))) ||
     // Outlook: a "From:" line with "Sent:" just under it.
@@ -28,12 +32,13 @@ export function newText(body: string) {
 export const isDaemon = (address: string) => /^(mailer-daemon|postmaster)@/i.test(address);
 
 const OUT_OF_OFFICE = /^\s*(automatic reply\b|auto:\s|out[ -]of[ -](the[ -])?office\b|ooo\b)/i;
+const AWAY = /out of (the )?office|on (annual |sick |maternity |paternity )?leave|on (holiday|vacation)|away (from|until)|limited access to (my )?e-?mail/i;
 
 /**
  * M6 to M8. Only the obvious cases are decided here. An automated header alone never discards a message
  * (M6a); whether other automatic mail answers the invitation is the AI's call in the next step.
  */
-export function kindOf(mail: Pick<Incoming, "from" | "subject" | "contentType" | "delayed" | "calendar">): Kind {
+export function kindOf(mail: Pick<Incoming, "from" | "subject" | "contentType" | "delayed" | "calendar" | "text">): Kind {
   if (/report-type="?disposition-notification/i.test(mail.contentType)) return "notice";
   if (isDaemon(mail.from) || /report-type="?delivery-status/i.test(mail.contentType)) {
     return mail.delayed ? "notice" : "bounce";
@@ -41,7 +46,8 @@ export function kindOf(mail: Pick<Incoming, "from" | "subject" | "contentType" |
   if (mail.calendar && /^(accepted|declined|tentative|tentatively accepted|updated invitation|invitation):/i.test(mail.subject)) {
     return "notice";
   }
-  return OUT_OF_OFFICE.test(mail.subject) ? "auto" : "reply";
+  // Both the subject and the words must say "away". Anything less goes to the AI, which reads the whole answer.
+  return OUT_OF_OFFICE.test(mail.subject) && AWAY.test(mail.text) ? "auto" : "reply";
 }
 
 /** M12: mailparser turns an HTML-only message into text. */
@@ -72,7 +78,9 @@ export type Match = { guest: Invited; note: string | null };
  * Step 1, whose is it: private reply address, then reply headers, then the sender's address.
  * `ours` maps the Message-ID of each email we sent to a guest onto that guest's "runId:fileRow".
  */
-export function matcher(guests: Invited[], ours: Map<string, string>, sendingAddress: string) {
+export function matcher(
+  guests: Invited[], ours: Map<string, string>, sendingAddress: string, hostMail: Set<string> = new Set(),
+) {
   const [local, domain] = sendingAddress.toLowerCase().split("@");
   const byToken = new Map(guests.map((g) => [g.replyToken, g]));
   const byKey = new Map(guests.map((g) => [`${g.runId}:${g.fileRow}`, g]));
@@ -106,6 +114,8 @@ export function matcher(guests: Invited[], ours: Map<string, string>, sendingAdd
       const guest = byKey.get(ours.get(ref) ?? "");
       if (guest) return found(guest);
     }
+    // M1: a reply to a report or an alert is the host writing back, even if the host is also a guest.
+    if (mail.refs.some((ref) => hostMail.has(ref))) return null;
 
     // The sender's address counts only for mail that arrived after we really invited them.
     const addresses = isDaemon(from) ? (mail.failedRecipients ?? []) : [from];

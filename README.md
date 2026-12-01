@@ -1,67 +1,188 @@
 # Basil & Brass headcount
 
-Upload one event's guest list and get a headcount and dietary summary from guests' email replies.
+An event host uploads one Excel guest list. The app emails every guest, reads their replies in their own words, reminds the silent ones, gives out seats when the list closes, and emails the host a **Final headcount** with dietary needs. It never contacts the caterer.
 
-Status: build step 7 of 9. The app checks a guest list, emails each guest through Gmail, reads their replies with Gemini, sends up to two reminders, closes the list on time, gives out seats and emails the host the final headcount. The event screen shows the room filling seat by seat.
+**Live:** https://basil-brass-headcount-three.vercel.app (no login)
 
-**This sends real email** to every real address in an uploaded list. Addresses on `example.com`, `.test` and `.invalid` are recorded on screen and not emailed.
+> **This sends real email** from the app's Gmail account to every real address in an uploaded list. Addresses ending in `example.com`, `.test` or `.invalid` are recorded on screen and not emailed.
+
+## Try it
+
+**Without sending any email**
+
+1. On the live page, download the template. Its addresses are test addresses.
+2. Upload it and press **Send invitations**. Every email is shown on the event page instead of being sent.
+3. Press **Add a reply** under a guest and type what they might say. It is read exactly like an emailed reply.
+
+**With real email**
+
+1. Put real addresses in the template. For a short run, set `reminder_gap_minutes` to 2 and `rsvp_window_minutes` to 8.
+2. Upload it and send. Reply from a guest's inbox. Check Spam too.
+3. Keep the event page open, or press **Check for replies**. The list closes by itself and the host gets the report.
+
+A guest address cannot be the sending Gmail or an alias of it, because its replies could not be read.
+
+## How it works
+
+```mermaid
+flowchart TD
+  A[Host uploads .xlsx] --> B{File usable?}
+  B -- No --> C[All errors on screen and to the host. Nothing to guests]
+  B -- Yes --> D[Invitation to each guest, with a private reply address]
+  D --> E[A check: every minute, every 20 s on an open page, or by button]
+  E --> F[Read new mail in Inbox and Spam]
+  F --> G[AI says what each new reply means]
+  G --> H[Code updates the guest and picks a fixed email]
+  H --> I{Close time passed?}
+  I -- No --> J[Reminders that are due, at most 2] --> E
+  I -- Yes --> K[Seats: VIPs first, then by reply order]
+  K --> L[To the host: escalations and Final headcount]
+  K --> M[To guests: waitlist and unconfirmed-extra notices]
+```
+
+**The AI only reads.** It returns a fixed shape (coming or not, extra guests, food needs, stop request, note for the host), which code checks. It cannot send email, change capacity or see other guests. Every email is a fixed template filled in by code.
+
+## The report
+
+The host gets one email with the subject `[EV-01] Final headcount`:
+
+```
+G001 | ATTENDING | 1
+G002 | ATTENDING | 2
+G003 | WAITLISTED | 0
+G004 | DECLINED | 0
+G005 | NO_REPLY | 0
+
+Total headcount: 3
+
+Dietary requirements:
+Vegetarian: 1
+```
+
+Each VIP who has not replied also gets the host a separate `[EV-01] ESCALATION [G005]` email. Every subject starts with the event ID.
+
+## Rules and choices
+
+From the assignment:
+
+- Every guest is invited once and asked whether they are coming, who they are bringing and about dietary needs.
+- No reply: a reminder after the event's gap, never more than two.
+- Maybe or unclear: one clarifying email. Still unclear counts as not attending.
+- Guests and the people they bring never exceed capacity. VIPs are seated first, then others in the order they said yes. Everyone left out is told they are on the waitlist.
+- A VIP with no reply is not counted, and the host is told at close.
+
+**One departure from the assignment.** It says a guest who declines, or asks to be left alone, is never emailed again. This app sends them **one last email confirming it**, then nothing, as unsubscribe services usually do. A strict test of that rule may count this email against it.
+
+**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet.
+
+Choices the assignment leaves open:
+
+| Case | What happens |
+|---|---|
+| A party does not fit | The whole party is waitlisted. A later, smaller party may take free seats |
+| When seats are final | At close, so a VIP who replies late keeps priority |
+| An extra guest is not confirmed | Asked once. If still not confirmed, only confirmed people are counted and the guest is told |
+| More than 10 extra guests | Asked to confirm. The same number again is accepted |
+| A changed answer before close | The latest wins. The queue place is the first yes, unless the party grows |
+| A reply after close | Kept, not counted |
+| "A colleague will come instead" | The guest is declined, the colleague is not counted, and the host sees the note |
+| Food needs | Counted for attending people. If a reply does not say who, only the sender |
+| A guest said no, then yes | The yes counts. They still get no more email, and the host is told if that matters |
+| The same file again | Opens the running event. No new emails |
+| A different file with the same event ID | The host chooses: a corrected list (the old run stops; people who said no are not emailed) or a new event |
+| Automatic replies | Counted if they answer. Out-of-office notices, bounces and receipts are not answers |
+| A new email instead of Reply | Matched by the sender's address to their newest invitation |
+
+## When things go wrong
+
+- A broken file lists every error with sheet, row and column. If the event ID and host email are usable, the host is emailed once.
+- An email is saved before it is sent and claimed by one worker, so two checks cannot send it twice. After a dropped connection, Gmail's Sent folder is checked before any second try.
+- If the mailbox cannot be read, nobody is reminded, because a reply may be waiting.
+- If the AI or mailbox is still down at close, the list waits up to 10 minutes. Then the report is marked `INCOMPLETE` and the host is shown what to check.
+- If the report email cannot be sent, the screen says **Report not emailed** and keeps trying.
+- If Gmail says to slow down, sending pauses and no guest uses up a retry.
+- However things go wrong, one guest gets at most 6 emails in one event.
+- New invitations stop at 400 a day, so running events keep 50 for replies, reminders and reports.
+- A reply that is only an emoji is asked about. It is never treated as a no.
+- Replies are read for up to five guests at once. One reply the AI cannot read holds up nobody else.
+- Mail naming a running event from an unknown address is never opened. The host is told it was not counted.
+- A reply to a report or alert is never read as a guest's reply, even if the host is also a guest.
+- Invisible characters pasted into Excel cells are removed.
+- Gmail is signed in to only when a running event has really emailed someone, and at most once every 15 seconds for checks.
+
+## Tests
+
+| Command | What it checks | Needs |
+|---|---|---|
+| `npm test` | File rules, wording, reply matching, quoted text, reading rules, reminders, seats, report, screen rules | Nothing |
+| `npm run test:db` | Sending, reading, reminders and close with a simulated clock, including runs T-01, T-02 and T-16 | Database |
+| `npm run test:accept` | Acceptance runs T-03 to T-15 and T-17 to T-21, from reply to report, with the real AI | Database, AI key |
+| `npm run test:ai` | The AI on 40 sample replies. `npm run test:ai -- unseen` runs 15 more | AI key |
+
+The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running, because they share its database.
+
+**Results, 1 Dec 2026:** 58 of 58, 33 of 33 and 16 of 16 passed.
+
+**AI score** (`gemini-3.5-flash-lite`): **40 of 40** sample replies, with all 20 clear yes, no and stop replies right. The first run scored 39 of 40; one line of the AI's instructions was then fixed. Several samples match examples in those instructions, so 15 differently worded replies were also checked: **15 of 15**. These are made-up replies, so real ones may still be misread. The event page shows how each reply was read.
+
+**A fault the acceptance runs found:** the AI marked automatically written answers as "automatic", and the app ignored them, even a clear no. Now a message is set aside only if it is automatic **and** answers nothing.
+
+**By hand (run T-12):** both screens fit a 360 px phone without sideways scrolling, and the controls on the start page and event page are reachable by keyboard with a visible focus outline. The seat animation is switched off by the reduced-motion style rule; it was not watched with that setting on. Not tested with a screen reader.
+
+## API
 
 | Call | Does |
 |---|---|
 | `POST /api/check` (form field `file`) | Validates a workbook and creates no event. For a broken file it emails the errors to the host, once per file |
 | `POST /api/upload` (`file`, optional `mode=correction` or `mode=new`) | Creates an event and sends the invitations: 201, or 200 if that file already has a running one |
-| `GET /api/runs/{token}` | The event and its guests |
-| `POST /api/runs/{token}/check` | Sends anything still waiting, reads new replies from Inbox and Spam, and sends what follows |
-| `POST /api/runs/{token}/reply` (JSON `guest`, `text`) | Adds a reply by hand, for testing or a phone call. Same path as an email |
+| `GET /api/runs/{token}` | Status, guests, emails, replies and report |
+| `POST /api/runs/{token}/check` | Checks mail, applies replies, reminds or closes, and sends what follows |
+| `POST /api/runs/{token}/reply` (JSON `guest`, `text`) | Adds a reply by hand |
 | `POST /api/runs/{token}/stop` | Stops an event for good. Emails still waiting are removed |
 | `GET /api/tick` (header `Authorization: Bearer CRON_SECRET`) | The timer. Answers at once, then checks every event |
 | `GET /api/health` | Whether the database, Gmail sign-in and AI model work. No secrets |
 
-## When the list closes
+Errors look like `{ "ok": false, "errors": [ { "sheet": "Guests", "row": 4, "column": "email", "message": "Email is missing" } ] }`.
 
-- Reminders go one gap after the last email to a guest, never more than two, never after any reply and never at or after close.
-- Seats are given at close: VIPs first, then by who said yes first. A party that does not fit is waitlisted whole, and a later, smaller one may still sit.
-- The host gets one email for each VIP who has not replied, then `Final headcount`. Waitlisted guests are told. Nothing is ever sent to a caterer.
-- The list closes on the first check at least 20 seconds after the closing time. If the AI or the mailbox is down, it waits up to 10 minutes, then marks the report `INCOMPLETE` and shows the host what to check.
+## Set it up
 
-## The timer
+Built with Next.js and TypeScript on Vercel, Neon Postgres, Gmail (SMTP and IMAP), Gemini, and cron-job.org.
 
-A free cron-job.org job calls `/api/tick` every minute with the secret header. While no event is active, the call is answered from a cache and does not wake the database. An open event page also asks for a check every 20 seconds, in case the timer is down.
+1. Copy `.env.example` to `.env` and fill it in. `.env` is ignored by git. Never commit it.
 
-## What happens to a reply
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | Neon Postgres connection string |
+| `GMAIL_ADDRESS` | The sending Gmail |
+| `GMAIL_APP_PASSWORD` | An app password for it (needs 2-Step Verification) |
+| `RSVP_AI_KEY` | A Gemini API key |
+| `CRON_SECRET` | A long random password for the timer |
+| `AI_MODEL`, `AI_BACKUP_MODEL` | Optional. Default `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` |
 
-The AI only says what a reply means, in a fixed shape that code checks. Code decides what changes and which fixed email follows. A guest who is unclear is asked once. A clear yes gets one thank-you.
-
-**One departure from the assignment:** it says a guest who declines, or asks to be left alone, is never emailed again. This app sends them one last email confirming it, then nothing.
-
-Only the guest's new words go to the AI, with email addresses removed. A reply can still hold personal details, so use test data.
-
-**AI score** (`gemini-3.5-flash-lite`, 1 Dec 2026): 40 of 40 sample replies, with all 20 clear yes, no and opt-out replies right. The first run scored 39 of 40; one line of the instructions was then fixed. Several samples match examples in the instructions, so 15 differently worded replies were also checked once: 15 of 15.
-
-## Run it
-
-Copy `.env.example` to `.env` and fill it in. `.env` is ignored by git.
+2. Install, create the tables and run:
 
 ```bash
 npm install
+```
+
+```bash
 npm run db:setup
+```
+
+```bash
 npm run dev
 ```
 
-## Test it
+3. On Vercel, import the repo, add the same settings, deploy, then open `/api/health`.
+4. On cron-job.org, call `/api/tick` on your live address every minute, with the header `Authorization: Bearer <CRON_SECRET>` and failure alerts on. While no event is running, this does not wake the database. An open event page also checks every 20 seconds, in case the timer is down.
 
-`npm test` needs no setup. `npm run test:db` uses the database in `.env`, removes the rows it creates, and uses a pretend Gmail, so it sends nothing.
+## Limits
 
-```bash
-npm test
-```
-
-```bash
-npm run test:db
-```
-
-`npm run test:ai` scores the real AI on the samples. It uses your key.
-
-```bash
-npm run test:ai
-```
+- **No login, by design.** Anyone who opens the site can upload a list and send real email, and could use up the day's allowance. Controls: 30 uploads an hour per visitor, 400 invitations and 450 emails a day, fixed templates, no web links in names. This is a student project: use test data.
+- Tested with up to five guests at once and one real email round trip before release. It has not been run with 120 real addresses.
+- A reply sent as a new email from a different address, without the event ID, cannot be matched.
+- Anyone with an event's long link can see its guests, add replies and stop it. There is no public list of events.
+- Anyone who uploads a file with the same event ID can see the names of people who declined and can stop a running event.
+- Only a guest's new words go to the AI, with email addresses removed. A reply can still hold personal details such as a signature or an allergy.
+- Gmail may put messages in Spam. The app reads Inbox and Spam.
+- Up to 200 guests and a 1 MB `.xlsx` file. Attachments are not read.

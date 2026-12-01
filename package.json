@@ -10,7 +10,8 @@
     "test": "node --test tests/*.test.ts",
     "db:setup": "node --env-file=.env scripts/setup-db.ts",
     "test:db": "node --env-file=.env --test tests/db/*.test.ts",
-    "test:ai": "node --env-file=.env scripts/ai-sample-test.ts"
+    "test:ai": "node --env-file=.env scripts/ai-sample-test.ts",
+    "test:accept": "node --env-file=.env --test --test-concurrency=1 tests/acceptance/*.test.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

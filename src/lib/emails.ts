@@ -1,4 +1,5 @@
-// Fixed email wording (build spec 4.1). The AI never writes an email.
+// Fixed email wording (build spec 4.1). The AI never writes an email, so no email can promise
+// something that is not true. Subjects and the final report are exact, as the assignment asks.
 import type { Issue } from "./check-file.ts";
 
 export type Email = { subject: string; text: string };
@@ -19,23 +20,22 @@ export function replyAddress(sender: string, token: string) {
   return `${local.split("+")[0]}+${token}@${domain}`;
 }
 
-const questions = (closes: Date) => `Please reply to this email and tell us:
-1. Are you coming?
-2. Are you bringing anyone? If yes, how many people?
-3. Do you or your guests have any dietary requirements?
+const SIGN_OFF = "Warm regards,\nThe Basil & Brass team";
+const letter = (name: string, ...paragraphs: (string | false)[]) =>
+  [`Hi ${name},`, ...paragraphs.filter(Boolean), SIGN_OFF].join("\n\n");
+const noUnconfirmed = "Guests who are not yet confirmed are not included.";
 
-Please reply by ${formatTime(closes)}.`;
+const questions = `1. Are you coming?
+2. Are you bringing anyone? If so, how many people?
+3. Do you or your guests have any dietary requirements?`;
+
+// The first words of this line are how quoted copies of our email are recognised in replies.
+export const ASK_LINE = "Just reply to this email and tell us:";
+const ask = (closes: Date) => [`${ASK_LINE}\n${questions}`, `Please reply by ${formatTime(closes)}.`];
 
 export const invitation = (e: { eventId: string; eventName: string; guestName: string; closes: Date }): Email => ({
   subject: `[${e.eventId}] Invitation: ${e.eventName}`,
-  text: `Hi ${e.guestName},
-
-You are invited to ${e.eventName}.
-
-${questions(e.closes)}
-
-Warm regards,
-Basil & Brass`,
+  text: letter(e.guestName, `You're invited to ${e.eventName}, and we would love to have you with us.`, ...ask(e.closes)),
 });
 
 export type GuestFacts = {
@@ -44,66 +44,53 @@ export type GuestFacts = {
 };
 export type GuestKind = "E1" | "E2" | "E3" | "E4a" | "E4b" | "E11" | "E12";
 
-const SIGN_OFF = "Warm regards,\nBasil & Brass";
-const letter = (name: string, body: string) => `Hi ${name},\n\n${body}\n\n${SIGN_OFF}`;
-
 /** The wording for one email to a guest, filled from what is true when it is sent. */
 export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
-  const subject = (rest: string) => `[${g.eventId}] ${rest}`;
+  const email = (subject: string, ...paragraphs: (string | false)[]) =>
+    ({ subject: `[${g.eventId}] ${subject}`, text: letter(g.guestName, ...paragraphs) });
   const by = formatTime(g.closes);
   switch (kind) {
     case "E1":
       return invitation(g);
     case "E2":
-      return {
-        subject: subject(`Reminder: please reply about ${g.eventName}`),
-        text: letter(g.guestName, `We have not heard from you yet.\n\n${questions(g.closes)}`),
-      };
+      return email(`Reminder: please reply about ${g.eventName}`,
+        `Just a gentle reminder about ${g.eventName}. We haven't heard from you yet and would love to know if you can join us.`,
+        ...ask(g.closes));
     case "E3":
-      return {
-        subject: subject(`Last reminder: please reply about ${g.eventName}`),
-        text: letter(g.guestName, `This is our last reminder.\n\n${questions(g.closes)}`),
-      };
+      return email(`Last reminder: please reply about ${g.eventName}`,
+        `This is our last reminder about ${g.eventName}. If you can join us, we would love to hear from you.`,
+        ...ask(g.closes));
     case "E4a":
-      return {
-        subject: subject("Please confirm: are you coming?"),
-        text: letter(g.guestName, `Thank you for your reply. We could not tell if you are coming.
-
-Please reply Yes or No. If yes, how many people are you bringing (0 if none), and do you or your guests have any dietary requirements?
-
-Reply by ${by}. If we still cannot tell, we will count you as not attending. Extra guests not confirmed by then cannot join.`),
-      };
+      return email("Please confirm: are you coming?",
+        "Thank you for getting back to us. We couldn't quite tell whether you will be joining us.",
+        "Could you reply with Yes or No? If it's a yes, please also tell us how many people you are bringing (0 if none), and any dietary requirements for you or your guests.",
+        `Please reply by ${by}. If we still can't tell by then, we will count you as not attending, and guests who are not confirmed will not be able to join.`);
     case "E4b":
-      return {
-        subject: subject("Please confirm: how many guests?"),
-        text: letter(g.guestName, `Thank you. We have noted that you would like to come. This does not confirm a seat yet.
-
-Confirmed extra guests so far: ${g.extras}.
-
-Please reply with the total number of people you are bringing besides yourself, including any already counted (0 if none), and any dietary requirements they have, by ${by}. Extra guests not confirmed by then cannot join.`),
-      };
+      return email("Please confirm: how many guests?",
+        "Thank you, we have noted that you would like to come. Your seats are not confirmed yet.",
+        `Confirmed extra guests so far: ${g.extras}.`,
+        "How many people are you bringing in total, besides yourself? Please include anyone already counted (0 if none), along with their dietary requirements.",
+        `Please reply by ${by}. Guests who are not confirmed by then will not be able to join.`);
     case "E11":
-      return {
-        subject: subject("We have your reply"),
-        text: letter(g.guestName, `We have your reply: you are coming to ${g.eventName}.
-
-Extra guests: ${g.extras}.${g.unconfirmed ? " Unconfirmed extra guests are not included." : ""}
-
-Your seats are not confirmed yet. We will email you if there is not enough room.`),
-      };
-    case "E12":
-      return {
-        subject: subject("We have noted your reply"),
-        text: letter(g.guestName, !g.optedOut
-          ? `We have noted that you are not coming to ${g.eventName}. This is the last email we will send you about it.`
-          : !g.coming
-            ? `We have noted your request. This is the last email we will send you about ${g.eventName}.`
-            : `We have noted that you would like to come to ${g.eventName}.
-
-Extra guests: ${g.extras}. Your seats are not confirmed yet.
-
-This is the last email we will send you about it.`),
-      };
+      return email("We have your reply",
+        `Thank you, we have your reply. It's lovely to know you would like to join us for ${g.eventName}.`,
+        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`,
+        "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+    case "E12": // The last email: it asks nothing.
+      if (!g.optedOut) {
+        return email("We have noted your reply",
+          `Thank you for letting us know. We have noted that you will not be joining us for ${g.eventName}, and we hope to see you another time.`,
+          "This is the last email we will send you about this event.");
+      }
+      if (!g.coming) {
+        return email("We have noted your reply",
+          `We have noted your request. This is the last email we will send you about ${g.eventName}.`,
+          "Thank you for letting us know.");
+      }
+      return email("We have noted your reply",
+        `Thank you, we have noted that you would like to join us for ${g.eventName}.`,
+        `Extra guests: ${g.extras}. Your seats are not confirmed yet.`,
+        "As you asked, this is the last email we will send you about it.");
   }
 }
 
@@ -113,11 +100,13 @@ export const issueLine = (i: Issue) => {
   return where ? `${where}: ${i.message}` : i.message;
 };
 
+const toHost = (...paragraphs: string[]) => ["Hello,", ...paragraphs, "Regards,\nBasil & Brass"].join("\n\n");
+
 export const fileErrors = (eventId: string, errors: Issue[]): Email => ({
   subject: `[${eventId}] File could not be used`,
-  text: `No emails were sent to guests. Fix these and upload again:
-
-${errors.map((e) => `- ${issueLine(e)}`).join("\n")}`,
+  text: toHost(
+    "We couldn't use the guest list you uploaded. No emails were sent to guests.",
+    `Please fix the following and upload it again:\n${errors.map((e) => `- ${issueLine(e)}`).join("\n")}`),
 });
 
 // Written when the list closes.
@@ -126,19 +115,20 @@ type Closing = { name: string; extras: number; unconfirmed: boolean };
 
 export const waitlisted = (e: { eventId: string; eventName: string }, g: Closing): Email => ({
   subject: `[${e.eventId}] You are on the waitlist`,
-  text: letter(g.name, `Thank you for your reply. There are not enough seats left at ${e.eventName} for your party of ${g.extras + 1}. You are on the waitlist and do not have a confirmed seat.
-
-Seats requested: ${g.extras + 1}.${g.unconfirmed ? " Unconfirmed extra guests are not included." : ""}`),
+  text: letter(g.name,
+    `Thank you so much for your reply. We're sorry: ${e.eventName} does not have enough seats left for your party of ${g.extras + 1}.`,
+    "You are on the waitlist and do not have a confirmed seat.",
+    `Seats requested: ${g.extras + 1}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`),
 });
 
 export const extraNotConfirmed = (e: { eventId: string; eventName: string }, g: Closing): Email => ({
   subject: `[${e.eventId}] Your extra guest is not confirmed`,
-  text: letter(g.name, `We did not receive confirmation in time, so unconfirmed extra guests cannot join ${e.eventName}.
-
-Seats confirmed for you: ${g.extras + 1}.`),
+  text: letter(g.name,
+    `We didn't receive a confirmation in time, so we're sorry to say that guests who were not confirmed cannot join ${e.eventName}.`,
+    `Seats confirmed for you: ${g.extras + 1}. We look forward to seeing you.`),
 });
 
-/** 4.2: the exact report, with nothing above the guest lines. */
+/** 4.2: the exact report. Nothing is added above or below it. */
 export const finalReport = (eventId: string, report: string): Email =>
   ({ subject: `[${eventId}] Final headcount`, text: report });
 
@@ -150,16 +140,19 @@ export function escalation(eventId: string, g: Person, why: "silent" | "unread" 
     undeliverable: `The invitation to ${who} could not be delivered.`,
     test: `${who} has no reply recorded. This is a test address, so no email was sent to them.`,
   }[why];
-  return { subject: `[${eventId}] ESCALATION [${g.id}]`, text: `${what}\n\nThey are not counted. Please decide whether to contact them.` };
+  return {
+    subject: `[${eventId}] ESCALATION [${g.id}]`,
+    text: toHost(what, "They are not counted. Please decide whether to contact them."),
+  };
 }
 
 export function checkReport(eventId: string, unread: (Person & { unread: string[] })[], mailboxDown: boolean): Email {
   const parts: string[] = [];
   if (unread.length) {
-    parts.push("The report may be wrong because these replies could not be read:",
+    parts.push("Please check the headcount before you use it. It may be wrong because we could not read these replies:",
       ...unread.map((g) => `${g.id}, ${g.name}, ${g.email}\n${g.unread.join("\n---\n")}`),
       "Check them before you forward the report.");
   }
   if (mailboxDown) parts.push("We could not read the mailbox, so some replies may be missing.");
-  return { subject: `[${eventId}] Please check the report`, text: parts.join("\n\n") };
+  return { subject: `[${eventId}] Please check the report`, text: toHost(...parts) };
 }
