@@ -22,7 +22,7 @@ export function lastAsked(
     const food = dietary.map((d) => `${d.label} for ${d.people}`).join(", ") || "none recorded";
     return `We thanked them and asked for the dietary requirements of everyone in their group, including themselves.
 Already recorded: ${extras} extra ${extras === 1 ? "guest" : "guests"}. Food needs: ${food}.
-A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. In dietary, list every requirement the whole group now has, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when nobody in the group has any requirement.`;
+If the reply only thanks us or says it has seen our email, set dietary to not_mentioned. A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. In dietary, list every requirement the whole group now has, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when nobody in the group has any requirement.`;
   }
   const asked = emails.some((e) => e.kind === "E4b")
     ? "We asked how many people they are bringing in total, besides themselves, and any dietary requirements."
@@ -30,6 +30,18 @@ A reply about food does not change who is coming: unless it says that attendance
       ? "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements."
       : "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements?";
   return largePending === null ? asked : `${asked}\nThey had said ${largePending} extra guests. We asked them to confirm that number.`;
+}
+
+/**
+ * The first thank-you is E11. A later reply that tells us something is confirmed once too (E14);
+ * "see you there" changes nothing, so it is not. `waiting` keeps an E14 that has not gone yet.
+ */
+export function thankYou(
+  gone: { kind: string }[], waiting: boolean, before: GuestState, after: GuestState, reading: Reading,
+) {
+  if (!gone.some((e) => e.kind === "E11")) return "E11" as const;
+  const news = reading.dietary.status !== "not_mentioned" || describe(before) !== describe(after);
+  return waiting || news ? "E14" as const : null;
 }
 
 /** M9: keeps a late reply without counting it. True when a "replies have closed" email was queued. */
@@ -124,6 +136,7 @@ export function readPending(
         const emails = await sql`
           SELECT kind, status FROM outbox WHERE run_id = ${m.run_id} AND file_row = ${m.file_row}`;
         const gone = emails.filter((e) => GOING.includes(e.status as string)) as { kind: string }[];
+        const waiting = emails.some((e) => e.kind === "E14");
         const before: GuestState = {
           answer: m.answer, optedOut: m.opted_out, extras: m.extra_confirmed, unconfirmed: m.extra_unconfirmed,
           largePending: m.large_pending, dietary: m.dietary, hostNote: m.host_note ?? "",
@@ -131,11 +144,11 @@ export function readPending(
         };
         try {
           const reading = hasWords(m.body ?? "") ? await reader(m.body, lastAsked(gone, before)) : UNREADABLE;
-          return { m, late: false as const, gone, before, reading };
+          return { m, late: false as const, gone, waiting, before, reading };
         } catch (error) {
           if (!(error instanceof AiUnavailable)) throw error;
           console.error("AI unavailable", error.message);
-          return { m, late: false as const, gone, before, reading: null };
+          return { m, late: false as const, gone, waiting, before, reading: null };
         }
       }));
 
@@ -151,7 +164,7 @@ export function readPending(
           read++;
           continue;
         }
-        const { gone, before, reading } = item;
+        const { gone, waiting, before, reading } = item;
         if (!reading) {
           aiFailed = true;
           stuck.push(`${m.run_id}:${m.file_row}`);
@@ -174,7 +187,8 @@ export function readPending(
         // reply time, seats are being decided, so only a goodbye still goes.
         const silent = m.held_back || gone.some((e) => e.kind === "E12");
         const kind = silent || !next.informative ? null
-          : next.goodbye ? "E12" : m.closed ? null : next.ask ?? (next.thank ? "E11" : null);
+          : next.goodbye ? "E12" : m.closed ? null
+            : next.ask ?? (next.thank ? thankYou(gone, waiting, before, s, reading) : null);
         const key = kind && `${m.run_id}:${m.file_row}:${kind.startsWith("E4") ? "E4" : kind}`;
 
         // One transaction: the guest, the reply and the waiting emails change together or not at all.
@@ -191,7 +205,7 @@ export function readPending(
           // A newer answer replaces any email still waiting, so nothing out of date is sent.
           sql`
             DELETE FROM outbox WHERE ${next.informative}::boolean AND run_id = ${m.run_id} AND file_row = ${m.file_row}
-              AND status = 'queued' AND (kind IN ('E2', 'E3', 'E4a', 'E4b', 'E11', 'E12') OR ${next.goodbye}::boolean)`,
+              AND status = 'queued' AND (kind IN ('E2', 'E3', 'E4a', 'E4b', 'E11', 'E12', 'E14') OR ${next.goodbye}::boolean)`,
           sql`
             INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
             SELECT ${m.run_id}, ${m.file_row}, ${kind}::text, ${key}::text, ${m.email}, ${`<${randomUUID()}@basil-brass.mail>`}

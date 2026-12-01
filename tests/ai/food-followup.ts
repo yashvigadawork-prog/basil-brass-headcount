@@ -34,7 +34,9 @@ for (let round = 0; round < 2; round++) {
     const got = after.dietary.map((d) => `${d.label}:${d.people}`).sort();
     // Someone who is not coming has no food to count, so their list does not matter.
     const ok = after.answer === answer && after.extras === wantExtras &&
-      (answer === "no" || got.join().toLowerCase() === [...wantFood].sort().join().toLowerCase());
+      (answer === "no" || got.join().toLowerCase() === [...wantFood].sort().join().toLowerCase()) &&
+      // A bare thank-you must not look like news, or it would be confirmed by email.
+      (reply !== "Thanks!" || reading.dietary.status === "not_mentioned");
     total++;
     if (ok) right++;
     else console.log(`✖ round ${round + 1} "${reply}" -> ${after.answer}, extras ${after.extras}, food [${got.join(", ")}]`);

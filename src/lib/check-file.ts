@@ -1,4 +1,5 @@
 // Validates one event workbook. F-numbers are the rules in section 3.1 of the build spec.
+import { WEB_LINK } from "./emails.ts";
 import { unzipSync } from "fflate";
 import readXlsxFile from "read-excel-file/node";
 import { MAX_BYTES, TOO_BIG } from "./limits.ts";
@@ -37,7 +38,6 @@ const key = (value: unknown) => text(value).toLowerCase().replace(/\s+/g, ""); /
 const oneLine = (value: string) => value.replace(/\s+/g, " ");
 
 const EMAIL = /^[^\s@<>(),;:"\\[\]]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}$/u;
-const WEB_LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|in|org|net|io|co|ly|me|info|xyz|app|dev|link|biz|online|site)\b)/i;
 
 export const isTestAddress = (email: string) => /(@(.+\.)?example\.com|\.test|\.invalid)$/i.test(email); // F18
 

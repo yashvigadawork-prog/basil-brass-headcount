@@ -162,14 +162,14 @@ test("a rush of replies is read together, in order for each guest, and one stuck
   assert.equal(guests[1].received[0].pending, true);
 });
 
-test("a guest never gets more than 6 emails in one event, whatever goes wrong", async () => {
+test("a guest never gets more than 7 emails in one event, whatever goes wrong", async () => {
   const run = await newRun("six", [real("six1")]); // 1 invitation sent
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 9; i++) {
     await sql`
       INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
       VALUES (${run.id}, 2, 'E11', ${`${tag}-six-${i}`}, ${real("six1")}, ${`<${tag}-six-${i}@x>`})`;
   }
   await sendQueue(sql, mailer, run.id);
   await sendQueue(sql, mailer, run.id);
-  assert.equal(emailsTo(real("six1")).length, 6);
+  assert.equal(emailsTo(real("six1")).length, 7);
 });

@@ -1,8 +1,12 @@
 // Fixed email wording (build spec 4.1). The AI never writes an email, so no email can promise
 // something that is not true. Subjects and the final report are exact, as the assignment asks.
 import type { Issue } from "./check-file.ts";
+import type { Dietary } from "./decide.ts";
 
 export type Email = { subject: string; text: string };
+
+// Kept here, not in the file checker, so code that runs in the browser can use this file.
+export const WEB_LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|in|org|net|io|co|ly|me|info|xyz|app|dev|link|biz|online|site)\b)/i;
 
 /** "1 Dec, 4:32 pm IST" */
 export function formatTime(date: Date) {
@@ -40,9 +44,9 @@ export const invitation = (e: { eventId: string; eventName: string; guestName: s
 
 export type GuestFacts = {
   eventId: string; eventName: string; guestName: string; closes: Date;
-  extras: number; unconfirmed: boolean; coming: boolean; optedOut: boolean;
+  extras: number; unconfirmed: boolean; coming: boolean; optedOut: boolean; dietary: Dietary[];
 };
-export type GuestKind = "E1" | "E2" | "E3" | "E4a" | "E4b" | "E11" | "E12" | "E13";
+export type GuestKind = "E1" | "E2" | "E3" | "E4a" | "E4b" | "E11" | "E12" | "E13" | "E14";
 
 /** The wording for one email to a guest, filled from what is true when it is sent. */
 export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
@@ -78,6 +82,15 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
         // Asked about the whole group, so that the answer can safely replace what we have.
         g.extras > 0 && `If you haven't shared everyone's dietary requirements, please reply by ${by} with the requirements for everyone in your group, including yourself.`,
         "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+    case "E14": { // One more reply after the thank-you: what is now recorded.
+      // The food words come from the guest's reply, so anything that looks like a link is left out.
+      const food = g.dietary.filter((d) => !d.forUnconfirmed && !WEB_LINK.test(d.label))
+        .map((d) => `${d.label} (${d.people})`).join(", ");
+      return email("We have your update",
+        `Thank you, we have your update for ${g.eventName}. Here is what we have noted.`,
+        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}\nDietary requirements: ${food || "none noted"}.`,
+        "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+    }
     case "E13": // A reply after close.
       return email("Replies have closed",
         `Thank you for your reply. Replies for ${g.eventName} have closed, so you haven't been added to the headcount.`);

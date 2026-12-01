@@ -130,10 +130,10 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
           AND (o.kind NOT IN ('E2', 'E3') OR (now() < r.closes_at AND NOT EXISTS (
             SELECT 1 FROM messages m WHERE m.run_id = o.run_id AND m.file_row = o.file_row AND m.kind = 'reply')))
           AND (o.kind <> 'E1' OR ${invitations}::boolean)
-          -- A last stop against any fault or mail loop: never more than 6 emails to one guest in one event (4.1).
+          -- A last stop against any fault or mail loop: never more than 7 emails to one guest in one event (4.1).
           AND (o.kind IN ('E6', 'E7', 'E8', 'E9') OR (
             SELECT count(*) FROM outbox p WHERE p.run_id = o.run_id AND p.file_row = o.file_row
-              AND p.kind NOT IN ('E6', 'E7', 'E8', 'E9') AND p.status IN ('sent', 'recorded', 'sending')) < 6)
+              AND p.kind NOT IN ('E6', 'E7', 'E8', 'E9') AND p.status IN ('sent', 'recorded', 'sending')) < 7)
         ORDER BY o.id LIMIT 1 FOR UPDATE OF o SKIP LOCKED)
       RETURNING *`;
     if (!row) break;
@@ -142,7 +142,7 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
     const toHost = HOST_KINDS.includes(row.kind);
     const [info] = await sql`
       SELECT r.event_id, r.event_name, r.window_minutes, r.closes_at, g.name, g.reply_token,
-        g.answer, g.opted_out, g.extra_confirmed, g.extra_unconfirmed
+        g.answer, g.opted_out, g.extra_confirmed, g.extra_unconfirmed, g.dietary
       FROM runs r LEFT JOIN guests g ON g.run_id = r.id AND g.file_row = ${row.file_row}
       WHERE r.id = ${runId}`;
     const closes = info.closes_at ? new Date(info.closes_at) : new Date(now.getTime() + info.window_minutes * 60_000);
@@ -151,7 +151,7 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
     const email = CLOSING_KINDS.includes(row.kind) ? { subject: row.subject as string, text: row.body as string }
       : guestEmail(row.kind as GuestKind, {
         eventId: info.event_id, eventName: info.event_name, guestName: info.name, closes,
-        extras: info.extra_confirmed, unconfirmed: info.extra_unconfirmed,
+        extras: info.extra_confirmed, unconfirmed: info.extra_unconfirmed, dietary: info.dietary ?? [],
         coming: info.answer === "yes", optedOut: info.opted_out,
       });
     const why = await deliver(sql, mailer, row as Row, email,

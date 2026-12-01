@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AiUnavailable, forAi, geminiReader } from "../src/lib/ai.ts";
 import { decide, describe, NOBODY, tellClosed, type GuestState } from "../src/lib/decide.ts";
-import { lastAsked } from "../src/lib/read-pending.ts";
+import { lastAsked, thankYou } from "../src/lib/read-pending.ts";
 import { guestEmail, type GuestFacts } from "../src/lib/emails.ts";
 import { isNonAnswer, parseReading, UNREADABLE, type Reading } from "../src/lib/reading.ts";
 
@@ -98,7 +98,7 @@ test("the screen line says how a reply was read", () => {
 test("every guest email greets by name and starts its subject with the event ID", () => {
   const facts: GuestFacts = {
     eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
-    extras: 1, unconfirmed: true, coming: true, optedOut: false,
+    extras: 1, unconfirmed: true, coming: true, optedOut: false, dietary: [],
   };
   for (const kind of ["E1", "E4a", "E4b", "E11", "E12"] as const) {
     const email = guestEmail(kind, facts);
@@ -180,7 +180,7 @@ test("a late reply is told replies have closed, but never after a no or a stop, 
 
 test("the replies-closed email says only that", () => {
   const email = guestEmail("E13", {
-    eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date(), extras: 0, unconfirmed: false, coming: false, optedOut: false,
+    eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date(), extras: 0, unconfirmed: false, coming: false, optedOut: false, dietary: [],
   });
   assert.equal(email.subject, "[EV-01] Replies have closed");
   assert.match(email.text, /^Hi Neha,\n\nThank you for your reply\. Replies for Dinner have closed, so you haven't been added to the headcount\.\n\nWarm regards/);
@@ -189,7 +189,7 @@ test("the replies-closed email says only that", () => {
 test("the thank-you asks about the whole group's food only when someone is being brought", () => {
   const facts: GuestFacts = {
     eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
-    extras: 1, unconfirmed: false, coming: true, optedOut: false,
+    extras: 1, unconfirmed: false, coming: true, optedOut: false, dietary: [],
   };
   assert.match(guestEmail("E11", facts).text, /please reply by 1 Dec, 4:32 pm IST with the requirements for everyone in your group, including yourself/);
   assert.doesNotMatch(guestEmail("E11", { ...facts, extras: 0 }).text, /dietary/);
@@ -201,4 +201,30 @@ test("after that thank-you the AI is told what is already recorded, with no name
   assert.match(asked, /1 extra guest\. Food needs: Vegetarian for 1\./);
   assert.match(lastAsked([{ kind: "E1" }, { kind: "E11" }], { ...state, extras: 0 }), /We invited them/);
   assert.match(lastAsked([{ kind: "E1" }], state), /We invited them/);
+});
+
+test("a reply after the thank-you with something new is confirmed; a bare thank-you is not", () => {
+  const before: GuestState = { ...NOBODY, answer: "yes", extras: 1, firstYesAt: "2026-12-01T10:00:00.000Z" };
+  const food = { label: "Vegetarian", people: 1, forUnconfirmed: false };
+  const after: GuestState = { ...before, dietary: [food] };
+  const told = reading({ food: [{ label: "Vegetarian", people: 1, for_unconfirmed: false }] });
+  const thanked = [{ kind: "E11" }];
+  const nothing = reading({ attendance: "yes" });
+  assert.equal(thankYou([], false, before, before, nothing), "E11");
+  assert.equal(thankYou(thanked, false, before, after, told), "E14");
+  // "No restrictions at all" changes nothing here, but is still an answer to our question.
+  assert.equal(thankYou(thanked, false, before, before, reading({ food: "none" })), "E14");
+  assert.equal(thankYou(thanked, false, before, before, nothing), null);
+  assert.equal(thankYou(thanked, true, before, before, nothing), "E14"); // still waiting to go, so it is kept
+
+  const facts: GuestFacts = {
+    eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
+    extras: 1, unconfirmed: false, coming: true, optedOut: false,
+    dietary: [food, { label: "see www.bad.example.com", people: 1, forUnconfirmed: false }],
+  };
+  const email = guestEmail("E14", facts);
+  assert.equal(email.subject, "[EV-01] We have your update");
+  assert.match(email.text, /^Hi Neha,\n[\s\S]*Extra guests: 1\.\nDietary requirements: Vegetarian \(1\)\.\n[\s\S]*not confirmed yet/);
+  assert.doesNotMatch(email.text, /www/);
+  assert.match(guestEmail("E14", { ...facts, dietary: [] }).text, /Dietary requirements: none noted\./);
 });

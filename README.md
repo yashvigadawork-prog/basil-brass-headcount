@@ -75,7 +75,7 @@ From the assignment:
 
 **One departure from the assignment.** It says a guest who declines, or asks to be left alone, is never emailed again. This app sends them **one last email confirming it**, then nothing, as unsubscribe services usually do. A strict test of that rule may count this email against it.
 
-**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. If they are bringing someone, it also asks them to reply with the dietary requirements for everyone in their group, if they have not shared them. That reply updates the food count and sends no further email. A late reply from someone not in the headcount is told that replies have closed.
+**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. If they are bringing someone, it also asks them to reply with the dietary requirements for everyone in their group, if they have not shared them. That reply updates the food count. One later reply with something new gets one "we have your update" email that lists what was noted. A late reply from someone not in the headcount is told that replies have closed.
 
 Choices the assignment leaves open:
 
@@ -103,7 +103,7 @@ Choices the assignment leaves open:
 - If the AI or mailbox is still down at close, the list waits up to 10 minutes. Then the report is marked `INCOMPLETE` and the host is shown what to check.
 - If the report email cannot be sent, the screen says **Report not emailed** and keeps trying.
 - If Gmail says to slow down, sending pauses and no guest uses up a retry.
-- However things go wrong, one guest gets at most 6 emails in one event.
+- However things go wrong, one guest gets at most 7 emails in one event.
 - New invitations stop at 400 a day, so running events keep 50 for replies, reminders and reports.
 - A reply that is only an emoji is asked about. It is never treated as a no.
 - Replies are read for up to five guests at once. One reply the AI cannot read holds up nobody else.
@@ -123,7 +123,7 @@ Choices the assignment leaves open:
 
 The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running or has closed in the last 2 hours, because they share its database.
 
-**Results, 1 Dec 2026:** 67 of 67 offline tests passed on the latest code. The database and acceptance runs last passed 35 of 35 and 16 of 16, before the screen redesign and the food question.
+**Results, 1 Dec 2026:** 68 of 68 offline tests passed on the latest code. The database and acceptance runs last passed 35 of 35 and 16 of 16, before the screen redesign and the food question.
 
 **AI score** (`gemini-3.5-flash-lite`): **40 of 40** sample replies, with all 20 clear yes, no and stop replies right. The first run scored 39 of 40; one line of the AI's instructions was then fixed. Several samples match examples in those instructions, so 15 differently worded replies were also checked: **15 of 15**. These are made-up replies, so real ones may still be misread. The event page shows how each reply was read.
 
