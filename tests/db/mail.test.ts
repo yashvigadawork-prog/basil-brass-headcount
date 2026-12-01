@@ -203,17 +203,21 @@ test("mail about the event from an unknown address is flagged to the host, but n
   await sendQueue(sql, pretend().mailer, run.id);
   const unknown = incoming("stranger-about", { from: "assistant@else.com", subject: `Re: [${run.eventId}] Invitation: Test dinner` });
   const unrelated = incoming("stranger-news", { from: "news@shop.com", subject: "Sale" });
-  const box = mailbox([unknown, unrelated]);
+  const namesake = incoming("stranger-name", { from: "other@else.com", fromName: "Guest 1", subject: "Hi" });
+  const box = mailbox([unknown, unrelated, namesake]);
   await readReplies(sql, box.box, US);
   assert.deepEqual(box.opened, []);
   const view = (await getRun(sql, run.token))!;
-  assert.deepEqual(view.strangers.map((s) => s.from), ["assistant@else.com"]);
+  assert.deepEqual(view.strangers.map((s) => [s.from, s.maybe]).sort(),
+    [["assistant@else.com", null], ["other@else.com", "G001 Guest 1"]]);
   assert.equal(view.guests[0].received.length, 0);
 });
 
 test("Gmail is not signed in to when no event has really emailed anyone", async () => {
   const [other] = await sql`
-    SELECT count(*)::int AS n FROM runs r WHERE r.stage IN ('sending', 'collecting', 'closing') AND r.event_id NOT LIKE ${tag + "%"}
+    SELECT count(*)::int AS n FROM runs r
+    WHERE (r.stage IN ('sending', 'collecting', 'closing') OR (r.stage = 'done' AND r.closed_at > now() - interval '2 hours'))
+      AND r.event_id NOT LIKE ${tag + "%"}
       AND EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.kind = 'E1' AND o.status IN ('sent', 'sending'))`;
   if (other.n > 0) return; // someone else's event is live, so the mailbox is rightly read
   await sql`UPDATE runs SET stage = 'stopped' WHERE event_id LIKE ${tag + "%"}`;

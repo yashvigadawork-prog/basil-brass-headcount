@@ -1,5 +1,5 @@
 // Code decides what a reading changes and which email follows (build spec 2.5 and 3.3). No AI, no database.
-import type { Reading } from "./reading.ts";
+import { isNonAnswer, type Reading } from "./reading.ts";
 
 export const MAX_EXTRAS = 10; // N: more than this is asked about before it is accepted
 
@@ -87,6 +87,20 @@ export function decide(before: GuestState, reading: Reading, receivedAt: string,
     : state.answer === "yes" && state.unconfirmed ? "E4b" as const
     : null;
   return { state, informative, ask, goodbye, thank: !goodbye && !ask && state.answer === "yes" };
+}
+
+/**
+ * Whether a reply that arrived after close is answered with "replies have closed". Only someone who is
+ * not in the headcount hears it, and never anyone who has said no or asked to be left alone, before or now.
+ */
+export function tellClosed(
+  guest: { result: string | null; answer: GuestState["answer"]; optedOut: boolean; mayEmail: boolean },
+  reading: Reading,
+) {
+  if (isNonAnswer(reading) || reading.attendance === "no" || reading.opt_out) return false;
+  if (!guest.mayEmail || guest.optedOut || guest.answer === "no") return false;
+  // Someone who said yes is attending or on the waitlist and already knows, so the email would be wrong.
+  return guest.result === "NO_REPLY" || (guest.result === "DECLINED" && guest.answer !== "yes");
 }
 
 const people = (n: number) => `${n} extra ${n === 1 ? "guest" : "guests"}`;

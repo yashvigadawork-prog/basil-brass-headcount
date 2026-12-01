@@ -42,7 +42,7 @@ export type GuestFacts = {
   eventId: string; eventName: string; guestName: string; closes: Date;
   extras: number; unconfirmed: boolean; coming: boolean; optedOut: boolean;
 };
-export type GuestKind = "E1" | "E2" | "E3" | "E4a" | "E4b" | "E11" | "E12";
+export type GuestKind = "E1" | "E2" | "E3" | "E4a" | "E4b" | "E11" | "E12" | "E13";
 
 /** The wording for one email to a guest, filled from what is true when it is sent. */
 export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
@@ -76,6 +76,9 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
         `Thank you, we have your reply. It's lovely to know you would like to join us for ${g.eventName}.`,
         `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`,
         "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+    case "E13": // A reply after close.
+      return email("Replies have closed",
+        `Thank you for your reply. Replies for ${g.eventName} have closed, so you haven't been added to the headcount.`);
     case "E12": // The last email: it asks nothing.
       if (!g.optedOut) {
         return email("We have noted your reply",

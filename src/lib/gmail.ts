@@ -78,6 +78,7 @@ function headOf(message: FetchMessageObject): MailHead {
     messageId: envelope.messageId ??
       `no-id-${createHash("sha256").update(`${from}|${envelope.subject}|${receivedAt.toISOString()}`).digest("hex")}`,
     from,
+    fromName: envelope.from?.[0]?.name ?? "",
     recipients: [...(envelope.to ?? []), ...(envelope.cc ?? [])].map((a) => a.address ?? "")
       .concat(values("delivered-to")).filter(Boolean),
     subject: envelope.subject ?? "",

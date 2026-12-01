@@ -2,6 +2,8 @@
 
 An event host uploads one Excel guest list. The app emails every guest, reads their replies in their own words, reminds the silent ones, gives out seats when the list closes, and emails the host a **Final headcount** with dietary needs. It never contacts the caterer.
 
+**The caterer.** The assignment says the system talks to guests and the host only. So the app sends the caterer nothing. On a finished event, the host can open **Prepare email to caterer**: an editable draft with the total and food needs (no guest list). **Open in Gmail** puts it in the host's own Gmail, and the host presses Send there. The server never receives or saves the caterer's address, and has no way to send to it.
+
 **Live:** https://basil-brass-headcount-three.vercel.app (no login)
 
 > **This sends real email** from the app's Gmail account to every real address in an uploaded list. Addresses ending in `example.com`, `.test` or `.invalid` are recorded on screen and not emailed.
@@ -73,7 +75,7 @@ From the assignment:
 
 **One departure from the assignment.** It says a guest who declines, or asks to be left alone, is never emailed again. This app sends them **one last email confirming it**, then nothing, as unsubscribe services usually do. A strict test of that rule may count this email against it.
 
-**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet.
+**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. A late reply from someone not in the headcount is told that replies have closed.
 
 Choices the assignment leaves open:
 
@@ -84,12 +86,12 @@ Choices the assignment leaves open:
 | An extra guest is not confirmed | Asked once. If still not confirmed, only confirmed people are counted and the guest is told |
 | More than 10 extra guests | Asked to confirm. The same number again is accepted |
 | A changed answer before close | The latest wins. The queue place is the first yes, unless the party grows |
-| A reply after close | Kept, not counted |
+| A reply after close | Not counted, even if seats are free. Someone not in the headcount gets one "replies have closed" email. It never goes to anyone who said no or asked to be left alone, before or in that late reply, or to anyone already attending or waitlisted. Gmail is watched for 2 hours after close |
 | "A colleague will come instead" | The guest is declined, the colleague is not counted, and the host sees the note |
 | Food needs | Counted for attending people. If a reply does not say who, only the sender |
 | A guest said no, then yes | The yes counts. They still get no more email, and the host is told if that matters |
 | The same file again | Opens the running event. No new emails |
-| A different file with the same event ID | The host chooses: a corrected list (the old run stops; people who said no are not emailed) or a new event |
+| A different file with the same event ID | The host chooses. **New event or test** is preselected, and is what happens if nothing is chosen: everyone is invited and nothing stops. **Corrected list** stops the old run and does not email people who said no. The screen warns who would be emailed again |
 | Automatic replies | Counted if they answer. Out-of-office notices, bounces and receipts are not answers |
 | A new email instead of Reply | Matched by the sender's address to their newest invitation |
 
@@ -105,7 +107,7 @@ Choices the assignment leaves open:
 - New invitations stop at 400 a day, so running events keep 50 for replies, reminders and reports.
 - A reply that is only an emoji is asked about. It is never treated as a no.
 - Replies are read for up to five guests at once. One reply the AI cannot read holds up nobody else.
-- Mail naming a running event from an unknown address is never opened. The host is told it was not counted.
+- Mail from an unknown address that may be a reply (it names a running event, or its sender name is a guest's full name) is never opened or counted. The host is told, and can use **Add a reply**.
 - A reply to a report or alert is never read as a guest's reply, even if the host is also a guest.
 - Invisible characters pasted into Excel cells are removed.
 - Gmail is signed in to only when a running event has really emailed someone, and at most once every 15 seconds for checks.
@@ -119,9 +121,9 @@ Choices the assignment leaves open:
 | `npm run test:accept` | Acceptance runs T-03 to T-15 and T-17 to T-21, from reply to report, with the real AI | Database, AI key |
 | `npm run test:ai` | The AI on 40 sample replies. `npm run test:ai -- unseen` runs 15 more | AI key |
 
-The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running, because they share its database.
+The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running or has closed in the last 2 hours, because they share its database.
 
-**Results, 1 Dec 2026:** 58 of 58, 33 of 33 and 16 of 16 passed.
+**Results, 1 Dec 2026:** 65 of 65, 35 of 35 and 16 of 16 passed.
 
 **AI score** (`gemini-3.5-flash-lite`): **40 of 40** sample replies, with all 20 clear yes, no and stop replies right. The first run scored 39 of 40; one line of the AI's instructions was then fixed. Several samples match examples in those instructions, so 15 differently worded replies were also checked: **15 of 15**. These are made-up replies, so real ones may still be misread. The event page shows how each reply was read.
 
@@ -174,15 +176,16 @@ npm run dev
 ```
 
 3. On Vercel, import the repo, add the same settings, deploy, then open `/api/health`.
-4. On cron-job.org, call `/api/tick` on your live address every minute, with the header `Authorization: Bearer <CRON_SECRET>` and failure alerts on. While no event is running, this does not wake the database. An open event page also checks every 20 seconds, in case the timer is down.
+4. On cron-job.org, call `/api/tick` on your live address every minute, with the header `Authorization: Bearer <CRON_SECRET>` and failure alerts on. An event is active while it runs, and for 2 hours after close if it really emailed someone, so late replies can be answered. While none is active, the timer call does not wake the database. An open event page also checks every 20 seconds, in case the timer is down.
 
 ## Limits
 
 - **No login, by design.** Anyone who opens the site can upload a list and send real email, and could use up the day's allowance. Controls: 30 uploads an hour per visitor, 400 invitations and 450 emails a day, fixed templates, no web links in names. This is a student project: use test data.
-- Tested with up to five guests at once and one real email round trip before release. It has not been run with 120 real addresses.
-- A reply sent as a new email from a different address, without the event ID, cannot be matched.
+- With real Gmail, the app has sent invitations, both reminders, a thank-you, a VIP alert and final headcounts. A real reply was read, thanked and counted on the live site. It has not been run with 120 real addresses.
+- A new email from a different address that has no private reply address, reply headers, event ID or event name, and does not carry the guest's full name, cannot be noticed.
 - Anyone with an event's long link can see its guests, add replies and stop it. There is no public list of events.
-- Anyone who uploads a file with the same event ID can see the names of people who declined and can stop a running event.
+- Anyone who uploads a file with the same event ID can see the names of people who declined, and can stop a running event by choosing **Corrected list**.
+- If a corrected list is left on the preselected **New event or test**, both events run, and someone who declined the first is emailed by the second.
 - Only a guest's new words go to the AI, with email addresses removed. A reply can still hold personal details such as a signature or an allergy.
 - Gmail may put messages in Spam. The app reads Inbox and Spam.
 - Up to 200 guests and a 1 MB `.xlsx` file. Attachments are not read.

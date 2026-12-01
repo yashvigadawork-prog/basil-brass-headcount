@@ -37,9 +37,9 @@ test("a corrected list stops the old run and holds back people who said no (3.7)
   const [old] = await sql`SELECT id, token FROM runs WHERE event_id = ${tag} AND stage = 'sending'`;
   await sql`UPDATE guests SET answer = 'no' WHERE run_id = ${old.id} AND guest_id = 'G002'`;
   const previous = await findPrevious(sql, tag.toUpperCase(), guests, `${tag}-b`);
-  assert.deepEqual(previous, { kind: "same-id", active: true, preselect: "correction", saidNo: ["G002 Guest G002"] });
+  assert.deepEqual(previous, { kind: "same-id", active: true, saidNo: ["G002 Guest G002"] });
 
-  const next = await createRun(sql, { event, guests, print: `${tag}-b` }); // no mode: the pre-selection applies
+  const next = await createRun(sql, { event, guests, print: `${tag}-b`, mode: "correction" });
   const stopped = await getRun(sql, old.token);
   assert.equal(stopped?.stage, "stopped");
   assert.equal(stopped?.replacedBy, next.token);
@@ -57,7 +57,7 @@ test("asks only when it matters (W17)", async () => {
   await sql`UPDATE runs SET stage = 'done' WHERE event_id = ${tag} AND stage = 'sending'`;
   assert.equal(await findPrevious(sql, tag, [guest(2, "G009", "z@example.com")], `${tag}-d`), null);
   const finished = await findPrevious(sql, tag, guests, `${tag}-d`);
-  assert.equal(finished?.kind === "same-id" && finished.preselect, "new");
+  assert.equal(finished?.kind === "same-id" && finished.active, false);
 });
 
 test("unknown link finds nothing (W6)", async () => {
@@ -69,4 +69,17 @@ test("upload limit per visitor (W11)", async () => {
   const refused = await takeUploadSlot(sql, visitor);
   assert.equal(refused.ok, false);
   assert.ok(!refused.ok && refused.retryMinutes >= 59 && refused.retryMinutes <= 60);
+});
+
+test("without a choice, a second list with a running event's ID stops nothing", async () => {
+  const own = { ...event, id: `${tag}-nochoice` };
+  try {
+    const first = await createRun(sql, { event: own, guests, print: `${tag}-n1` });
+    const second = await createRun(sql, { event: own, guests, print: `${tag}-n2` });
+    assert.equal((await getRun(sql, first.token))?.stage, "sending");
+    assert.equal((await getRun(sql, second.token))?.otherRunActive, true);
+    assert.deepEqual((await getRun(sql, second.token))?.guests.map((g) => g.heldBack), [false, false]);
+  } finally {
+    await sql`DELETE FROM runs WHERE event_id = ${own.id}`;
+  }
 });

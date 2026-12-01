@@ -5,7 +5,7 @@ import { ASK_LINE } from "./emails.ts";
 export const MAX_REPLY = 4000; // M13
 
 export type MailHead = {
-  messageId: string; from: string; recipients: string[]; subject: string; refs: string[];
+  messageId: string; from: string; fromName?: string; recipients: string[]; subject: string; refs: string[];
   receivedAt: Date; contentType: string;
 };
 export type Incoming = MailHead & { text: string; failedRecipients: string[]; delayed: boolean; calendar: boolean };
@@ -126,4 +126,39 @@ export function matcher(
     const [newest] = (named.length ? named : invited).sort((a, b) => b.invitedAt!.getTime() - a.invitedAt!.getTime());
     return newest ? found(newest) : null;
   };
+}
+
+export type Watched = {
+  runId: string; eventId: string; eventName: string; hostEmail: string; since: Date;
+  guests: { id: string; name: string }[];
+};
+
+const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+
+/**
+ * An unmatched email that may still be a guest's reply, judged from its subject and sender name only.
+ * It is only flagged to the host: anyone can write an event's name or use a guest's name.
+ */
+export function possibleReply(mail: MailHead, events: Watched[]) {
+  const from = mail.from.toLowerCase();
+  const subject = plain(mail.subject);
+  const sender = plain(mail.fromName ?? "");
+  // Newest event first.
+  const open = [...events]
+    .filter((e) => mail.receivedAt >= e.since && from !== e.hostEmail.toLowerCase())
+    .sort((a, b) => b.since.getTime() - a.since.getTime());
+  // A full name (two words or more): a first name alone would match too much unrelated mail.
+  if (sender.includes(" ")) {
+    for (const event of open) {
+      const guest = event.guests.find((g) => plain(g.name) === sender);
+      if (guest) return { runId: event.runId, maybe: `${guest.id} ${guest.name}` };
+    }
+  }
+  for (const event of open) {
+    const name = plain(event.eventName);
+    const named = mail.subject.toLowerCase().includes(`[${event.eventId.toLowerCase()}]`) ||
+      (name.includes(" ") && ` ${subject} `.includes(` ${name} `));
+    if (named) return { runId: event.runId, maybe: null };
+  }
+  return null;
 }

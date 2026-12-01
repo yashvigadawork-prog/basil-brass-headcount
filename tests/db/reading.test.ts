@@ -123,7 +123,14 @@ test("a reply after the reply time is kept but not counted, and cannot be added 
   const run = await newRun("g", [real("g1")]);
   await addReply(sql, run.id, "G001", "yes");
   await sql`UPDATE runs SET closes_at = now() - interval '1 minute' WHERE id = ${run.id}`;
+  await sql`UPDATE messages SET received_at = now() WHERE run_id = ${run.id}`; // it arrived after close
   await readPending(sql, reader, { runIds: [run.id], lock: `${tag}-late` });
+  assert.equal((await getRun(sql, run.token))!.guests[0].received[0].pending, true); // waits for the results
+  await sql`UPDATE runs SET stage = 'done', closed_at = now() WHERE id = ${run.id}`;
+  await sql`UPDATE guests SET result = 'NO_REPLY' WHERE run_id = ${run.id}`;
+  await readPending(sql, reader, { runIds: [run.id], lock: `${tag}-late` });
+  await sendQueue(sql, mailer, run.id);
+  assert.equal(emailsTo(real("g1")).at(-1), "Replies have closed");
   const view = (await getRun(sql, run.token))!;
   assert.equal(view.guests[0].answer, null);
   assert.match(view.guests[0].received[0].outcome!, /Not counted/);

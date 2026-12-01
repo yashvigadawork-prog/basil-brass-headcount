@@ -5,6 +5,8 @@ import type { Sql } from "./db.ts";
 import { closeEvent, dueReminder, type Party, type Reminder } from "./rules.ts";
 
 const SETTLE_MS = 20_000; // T9: replies still on their way get time to arrive
+/** After close the mailbox is still read this long, so a late reply can be answered. */
+export const LATE_HOURS = 2;
 const WAIT_MS = 10 * 60_000; // Q: how long to wait for the AI or the mailbox
 const newId = () => `<${randomUUID()}@basil-brass.mail>`;
 const date = (value: unknown) => (value ? new Date(value as string) : null);
@@ -119,14 +121,19 @@ export async function closeIfDue(
   return "closed";
 }
 
-/** Events with something left to do: still open, or closed with an email not yet gone (S4). */
+/**
+ * Events with something left to do: still open, closed with an email not yet gone (S4), or closed
+ * recently after really emailing someone, so that a late reply may still arrive.
+ */
 export async function activeRuns(sql: Sql, only?: string[]) {
   const ids = only ?? null;
   const rows = await sql`
     SELECT r.id FROM runs r
     WHERE (${ids}::bigint[] IS NULL OR r.id = ANY(${ids}::bigint[])) AND (
       r.stage IN ('sending', 'collecting', 'closing')
-      OR (r.stage = 'done' AND EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.status IN ('queued', 'sending'))))
+      OR (r.stage = 'done' AND EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.status IN ('queued', 'sending')))
+      OR (r.stage = 'done' AND r.closed_at > now() - ${LATE_HOURS}::int * interval '1 hour'
+        AND EXISTS (SELECT 1 FROM outbox o WHERE o.run_id = r.id AND o.kind = 'E1' AND o.status = 'sent')))
     ORDER BY r.id`;
   return rows.map((r) => r.id as string);
 }

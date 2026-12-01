@@ -2,6 +2,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isTestAddress, type EventDetails, type Guest } from "./check-file.ts";
 import type { Sql } from "./db.ts";
+import { LATE_HOURS } from "./close.ts";
 import { HOST_KINDS } from "./outbox.ts";
 
 export const UPLOADS_PER_HOUR = 30;
@@ -9,7 +10,7 @@ export const UPLOADS_PER_HOUR = 30;
 export type Mode = "correction" | "new";
 export type Previous =
   | { kind: "same-file"; token: string }
-  | { kind: "same-id"; preselect: Mode; active: boolean; saidNo: string[] };
+  | { kind: "same-id"; active: boolean; saidNo: string[] };
 
 export type Stage = "sending" | "collecting" | "closing" | "done" | "stopped";
 export type SendStatus = "queued" | "sending" | "sent" | "recorded" | "failed";
@@ -25,14 +26,16 @@ export type RunView = {
   stage: Stage; startedAt: string | null; closesAt: string | null; replacedBy: string | null;
   /** Why something is still waiting to be sent, if anything is. */
   emailProblem: string | null;
+  /** Closed a short while ago, so late replies are still being looked for. */
+  watchingLate: boolean;
   /** Something is still waiting to be sent. */
   unsent: boolean;
   /** Set once the list has closed. */
   report: { text: string; incomplete: boolean; closedAt: string } | null;
   /** The report, escalations and check notices, with their full text (F18). */
   hostEmails: (SentEmail & { kind: "E6" | "E7" | "E9"; to: string })[];
-  /** Mail naming this event from addresses not on the list. Not opened and not counted. */
-  strangers: { from: string; at: string }[];
+  /** Mail from addresses not on the list that may be a reply. Not opened and not counted. */
+  strangers: { from: string; at: string; maybe: string | null }[];
   /** Another run with the same event ID is still going. Its link is not given out. */
   otherRunActive: boolean;
   /** W9: false once the list has closed or stopped. */
@@ -76,7 +79,6 @@ export async function findPrevious(sql: Sql, eventId: string, guests: Guest[], p
   return {
     kind: "same-id",
     active,
-    preselect: active ? "correction" : "new",
     saidNo: guests.filter((g) => refused.has(g.email.toLowerCase())).map((g) => `${g.id} ${g.name}`),
   };
 }
@@ -87,7 +89,8 @@ export async function createRun(
 ): Promise<{ token: string; existing: boolean }> {
   const previous = await findPrevious(sql, event.id, guests, print);
   if (previous?.kind === "same-file") return { token: previous.token, existing: true };
-  const correction = (mode ?? previous?.preselect ?? "new") === "correction";
+  // Stopping another event cannot be undone, so it happens only when someone chooses "correction".
+  const correction = mode === "correction";
   const token = randomBytes(16).toString("base64url");
   const rows = JSON.stringify(guests.map((g) => ({
     file_row: g.row, guest_id: g.id, name: g.name, email: g.email, vip: g.vip,
@@ -167,7 +170,11 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     canAddReply: (run.stage === "sending" || run.stage === "collecting") &&
       (!run.closes_at || new Date(run.closes_at) > new Date()),
     unsent: sent.some((s) => s.status === "queued" || s.status === "sending"),
-    strangers: received.filter((m) => m.kind === "unmatched").map((m) => ({ from: m.from_address, at: iso(m.received_at)! })),
+    watchingLate: run.stage === "done" && run.closed_at !== null &&
+      Date.now() - new Date(run.closed_at).getTime() < LATE_HOURS * 3_600_000 &&
+      sent.some((s) => s.kind === "E1" && s.status === "sent"),
+    strangers: received.filter((m) => m.kind === "unmatched")
+      .map((m) => ({ from: m.from_address, at: iso(m.received_at)!, maybe: m.note })),
     otherRunActive: others.n > 0 && ["sending", "collecting", "closing"].includes(run.stage),
     report: run.report ? { text: run.report, incomplete: run.incomplete, closedAt: iso(run.closed_at)! } : null,
     hostEmails: sent.filter((s) => HOST_KINDS.includes(s.kind)).map((s) => ({

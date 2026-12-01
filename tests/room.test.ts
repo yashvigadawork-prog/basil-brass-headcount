@@ -14,7 +14,7 @@ const yes = (minute: number, over: Partial<GuestView> = {}): Partial<GuestView> 
 const run = (guests: GuestView[], over: Partial<RunView> = {}): RunView => ({
   eventId: "EV-01", eventName: "Dinner", capacity: 3, windowMinutes: 8, stage: "collecting", startedAt: null,
   closesAt: null, replacedBy: null, emailProblem: null, unsent: false, report: null, hostEmails: [],
-  canAddReply: true, otherRunActive: false, strangers: [], guests, ...over,
+  canAddReply: true, otherRunActive: false, strangers: [], watchingLate: false, guests, ...over,
 });
 
 test("before close the seats show who would sit if it closed now, VIPs first", () => {

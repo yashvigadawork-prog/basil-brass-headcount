@@ -83,7 +83,7 @@ export function EventView({ token }: { token: string }) {
 
   // T6: while there is work left, this open page also asks for a check, in case the timer is down.
   const working = state.kind === "ready" &&
-    (["sending", "collecting", "closing"].includes(state.run.stage) || state.run.unsent);
+    (["sending", "collecting", "closing"].includes(state.run.stage) || state.run.unsent || state.run.watchingLate);
   useEffect(() => {
     if (!working) return;
     const timer = setInterval(() => {
@@ -168,7 +168,7 @@ function Run({ run, loadedAt, announce, stale, token, refresh }: Extract<State, 
       <div className="grid items-start gap-4 *:min-w-0 md:grid-cols-[3fr_2fr]">
         <RoomPanel state={state} capacity={run.capacity} />
         <SidePanel state={state} needs={needsYou(run, state, loadedAt)}>
-          {(live || run.unsent) && run.stage !== "stopped" && (
+          {(live || run.unsent || run.watchingLate) && run.stage !== "stopped" && (
             <>
               <CheckButton token={token} refresh={refresh} />
               <p className="text-sm text-slate">While this page is open it also checks every 20 seconds.</p>

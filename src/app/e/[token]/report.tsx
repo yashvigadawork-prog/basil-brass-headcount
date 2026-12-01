@@ -1,5 +1,6 @@
 // After close the top of the screen becomes the report (5.3).
 import type { RunView } from "@/lib/runs";
+import { CatererDraft } from "./caterer-draft";
 import { CopyButton } from "./controls";
 import { time } from "./time";
 
@@ -25,6 +26,7 @@ export function Report({ run }: { run: RunView }) {
       <CopyButton label="Copy report" text={() => report.text} className="btn btn-primary" />
       <p className="font-semibold">{sentLine(finalEmail)}</p>
       <p>Not sent to the caterer. Check it, then forward it yourself.</p>
+      <CatererDraft eventId={run.eventId} eventName={run.eventName} report={report.text} incomplete={report.incomplete} />
 
       <div data-testid="escalations" className="flex flex-col gap-2">
         {escalations.map((e) => (

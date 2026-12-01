@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AiUnavailable, forAi, geminiReader } from "../src/lib/ai.ts";
-import { decide, describe, NOBODY, type GuestState } from "../src/lib/decide.ts";
+import { decide, describe, NOBODY, tellClosed, type GuestState } from "../src/lib/decide.ts";
 import { guestEmail, type GuestFacts } from "../src/lib/emails.ts";
 import { isNonAnswer, parseReading, UNREADABLE, type Reading } from "../src/lib/reading.ts";
 
@@ -161,4 +161,26 @@ test("an automatic message is set aside only when it answers nothing (M6, M6a)",
     reading({ auto: true, attendance: "unclear" }), reading({ auto: true, extra: ["stated", 1] }),
     reading({ auto: true, optOut: true }), reading({ auto: true, food: [veg()] }), reading(),
   ]) assert.equal(isNonAnswer(answered), false, JSON.stringify(answered));
+});
+
+test("a late reply is told replies have closed, but never after a no or a stop, and never to someone counted", () => {
+  const silent = { result: "NO_REPLY", answer: null, optedOut: false, mayEmail: true } as const;
+  assert.equal(tellClosed(silent, reading({ attendance: "yes" })), true);
+  assert.equal(tellClosed(silent, reading({ attendance: "unclear" })), true);
+  assert.equal(tellClosed({ ...silent, result: "DECLINED", answer: "unclear" }, reading({ attendance: "yes" })), true);
+  for (const late of [reading({ attendance: "no" }), reading({ optOut: true }), reading({ attendance: "yes", optOut: true }), reading({ auto: true })]) {
+    assert.equal(tellClosed(silent, late), false, JSON.stringify(late));
+  }
+  for (const guest of [
+    { ...silent, result: "ATTENDING", answer: "yes" as const }, { ...silent, result: "WAITLISTED", answer: "yes" as const },
+    { ...silent, result: "DECLINED", answer: "no" as const }, { ...silent, optedOut: true }, { ...silent, mayEmail: false },
+  ]) assert.equal(tellClosed(guest, reading({ attendance: "yes" })), false, JSON.stringify(guest));
+});
+
+test("the replies-closed email says only that", () => {
+  const email = guestEmail("E13", {
+    eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date(), extras: 0, unconfirmed: false, coming: false, optedOut: false,
+  });
+  assert.equal(email.subject, "[EV-01] Replies have closed");
+  assert.match(email.text, /^Hi Neha,\n\nThank you for your reply\. Replies for Dinner have closed, so you haven't been added to the headcount\.\n\nWarm regards/);
 });

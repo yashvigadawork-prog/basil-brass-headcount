@@ -204,3 +204,36 @@ test("a stopped event sends nothing more and cannot be stopped twice (W10)", asy
   assert.deepEqual([view.stage, view.unsent, view.report, view.canAddReply], ["stopped", false, null, false]);
   assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner"]);
 });
+
+test("a late reply is answered once that replies have closed; a late no gets nothing", async () => {
+  const gmail = pretend();
+  const run = await start("late", { event, guests: [guest(1), guest(2), guest(3)] }, gmail);
+  await addReply(sql, run.id, "G003", "yes");
+  await readPending(sql, reader, { runIds: [run.id], lock: `${tag}-late-read` });
+  await run.tick(9);
+  assert.deepEqual(await activeRuns(sql, [run.id]), [run.id]); // still watched for late replies
+
+  const after = (id: string, n: number, text: string): Incoming => ({
+    messageId: `<${id}-${tag}@acme>`, from: real(`g${n}`), recipients: ["events@gmail.com"], subject: "Re: late",
+    refs: [], receivedAt: new Date(Date.now() + 20 * 60_000), contentType: "text/plain", text,
+    failedRecipients: [], delayed: false, calendar: false,
+  });
+  const mail = [after("one", 1, "yes"), after("two", 2, "no"), after("three", 3, "yes")];
+  const box: Mailbox = { fetchNew: async (_since, wanted) => mail.filter(wanted) };
+  const late: Reader = async (text) => reading(text === "no" ? "no" : "yes", 0);
+  const before = gmail.sent.length;
+  await run.tick(21, { box, ai: late });
+  mail.push(after("again", 1, "yes"));
+  await run.tick(22, { box, ai: late });
+
+  assert.deepEqual(gmail.sent.slice(before).map((m) => [m.to, m.subject.replace(/^\[[^\]]+\] /, "")]),
+    [[real("g1"), "Replies have closed"]]);
+  const view = await run.view();
+  assert.match(view.report!.text, /G001 \| NO_REPLY \| 0\nG002 \| NO_REPLY \| 0\nG003 \| ATTENDING \| 1/);
+  assert.deepEqual(view.guests.map((g) => g.result), ["NO_REPLY", "NO_REPLY", "ATTENDING"]);
+  assert.match(view.guests[0].received[0].outcome!, /Told that replies have closed/);
+  assert.equal(view.watchingLate, true);
+
+  await sql`UPDATE runs SET closed_at = now() - interval '3 hours' WHERE id = ${run.id}`;
+  assert.deepEqual(await activeRuns(sql, [run.id]), []); // after two hours it is left alone
+});

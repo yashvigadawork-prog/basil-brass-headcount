@@ -53,8 +53,10 @@ export function needsYou(run: RunView, state: ReturnType<typeof room>, now: numb
   const stuck = run.guests.flatMap((g) => g.received)
     .filter((m) => m.pending && now - Date.parse(m.at) > 90_000).length;
   if (stuck) add("ai", `Replies not read yet: ${stuck}. Use Check for replies.`);
-  for (const from of [...new Set(run.strangers.map((s) => s.from))].slice(0, 5)) {
-    add(`stranger-${from}`, `An email about ${run.eventId} came from ${from}, which is not on the guest list, so it was not counted. If a guest sent it, use Add a reply.`);
+  const unknown = new Map(run.strangers.map((s) => [s.from, s.maybe]));
+  for (const [from, maybe] of [...unknown].slice(0, 5)) {
+    add(`stranger-${from}`, `An email from ${from}, which is not on the guest list, may be a reply${
+      maybe ? ` from ${maybe} (the sender’s name matches)` : " about this event"}. It was not opened or counted. Check it in the sending Gmail, then use Add a reply.`);
   }
   if (run.otherRunActive) {
     add("other", `Another event with the ID ${run.eventId} is also running, so guests may get two sets of emails.`);

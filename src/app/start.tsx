@@ -239,7 +239,7 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
 }) {
   const router = useRouter();
   const sameId = previous?.kind === "same-id" ? previous : null;
-  const [mode, setMode] = useState<Mode | undefined>(sameId?.preselect);
+  const [mode, setMode] = useState<Mode | undefined>(sameId ? "new" : undefined);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState("");
   const busy = useRef(false); // blocks a double click before the button re-renders as disabled (W4)
@@ -309,10 +309,10 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
                 <p className="wrap-anywhere">Said no, or asked to be left alone: {sameId.saidNo.join(", ")}</p>
               )}
               {([
-                ["correction", "Corrected list for the same event",
-                  `${sameId.active ? "The old run stops. " : ""}People who said no or asked to be left alone are not emailed and show as declined. Everyone else is invited again.`],
                 ["new", "New event or test",
-                  `Everyone on this list is invited.${sameId.active ? " The old run keeps going." : ""}`],
+                  `Everyone on this list is invited.${sameId.active ? " The other event keeps going." : ""}`],
+                ["correction", "Corrected list for the same event",
+                  `${sameId.active ? "The old run stops for good. " : ""}People who said no or asked to be left alone are not emailed and show as declined. Everyone else is invited again.`],
               ] as const).map(([value, label, effect]) => (
                 <label key={value} className="flex min-h-11 cursor-pointer gap-3 py-1">
                   <input
@@ -326,6 +326,12 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
                   <span><b>{label}</b><br /><span className="text-sm text-slate">{effect}</span></span>
                 </label>
               ))}
+              <p role="status" className="font-semibold text-brick wrap-anywhere">
+                {mode !== "new" ? "" : [
+                  sameId.saidNo.length > 0 && "Warning: this choice emails the people above again.",
+                  sameId.active && "If this is a corrected list for the same event, choose Corrected list, or guests may get two sets of emails.",
+                ].filter(Boolean).join(" ")}
+              </p>
             </fieldset>
           )}
           {problem && <p role="alert" className="font-semibold text-brick">{problem}</p>}

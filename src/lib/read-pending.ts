@@ -1,9 +1,9 @@
 // Reads saved replies with the AI, updates the guest and queues the email that follows.
 import { randomUUID } from "node:crypto";
 import { AiUnavailable, type Reader } from "./ai.ts";
-import { isNonAnswer, UNREADABLE } from "./reading.ts";
+import { isNonAnswer, UNREADABLE, type Reading } from "./reading.ts";
 import type { Sql } from "./db.ts";
-import { decide, describe, type GuestState } from "./decide.ts";
+import { decide, describe, tellClosed, type GuestState } from "./decide.ts";
 import { withLock } from "./lock.ts";
 
 const GOING = ["sent", "recorded", "sending", "failed"]; // an email that is no longer merely waiting
@@ -18,6 +18,44 @@ function lastAsked(emails: { kind: string }[], largePending: number | null) {
       ? "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements."
       : "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements?";
   return largePending === null ? asked : `${asked}\nThey had said ${largePending} extra guests. We asked them to confirm that number.`;
+}
+
+/** M9: keeps a late reply without counting it. True when a "replies have closed" email was queued. */
+type LateRow = {
+  message_id: string; run_id: string; file_row: number; stage: string; closes_at: string | null; received_at: string;
+  result: string | null; answer: GuestState["answer"]; opted_out: boolean; held_back: boolean; bounced: boolean; email: string;
+};
+
+async function finishLate(sql: Sql, m: LateRow, reading: Reading | null) {
+  const inTime = m.closes_at !== null && new Date(m.received_at) <= new Date(m.closes_at);
+  let outcome = m.stage === "stopped" ? "The event was stopped. Not counted."
+    : inTime ? "Read after the report was made. Not counted." : "Arrived after the list closed. Not counted.";
+  if (!reading) {
+    await sql`UPDATE messages SET read_at = now(), outcome = ${outcome} WHERE message_id = ${m.message_id}`;
+    return false;
+  }
+  const emails = await sql`SELECT kind FROM outbox WHERE run_id = ${m.run_id} AND file_row = ${m.file_row}`;
+  const tell = tellClosed({
+    result: m.result, answer: m.answer, optedOut: m.opted_out,
+    mayEmail: !m.held_back && !m.bounced && !emails.some((e) => e.kind === "E12" || e.kind === "E13"),
+  }, reading);
+  if (tell) outcome += " Told that replies have closed.";
+  const key = `${m.run_id}:${m.file_row}:E13`;
+  const [row] = await sql.transaction([
+    sql`
+      INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
+      SELECT ${m.run_id}, ${m.file_row}, 'E13', ${key}, ${m.email}, ${`<${randomUUID()}@basil-brass.mail>`}
+      WHERE ${tell}::boolean
+      ON CONFLICT (dedupe) DO NOTHING RETURNING 1`,
+    sql`UPDATE messages SET ai = ${JSON.stringify(reading)}::jsonb, read_at = now(), outcome = ${outcome}
+      WHERE message_id = ${m.message_id}`,
+    // A late "no" or "stop" is still honoured if this list is ever corrected and uploaded again (3.7).
+    sql`
+      UPDATE guests SET answer = CASE WHEN ${reading.attendance === "no"}::boolean THEN 'no' ELSE answer END,
+        opted_out = opted_out OR ${reading.opt_out}::boolean
+      WHERE run_id = ${m.run_id} AND file_row = ${m.file_row}`,
+  ]);
+  return row.length > 0;
 }
 
 export type ReadResult = { read: number; runs: string[]; aiFailed: boolean };
@@ -43,12 +81,14 @@ export function readPending(
             m.message_id, m.run_id, m.file_row, m.body, m.received_at,
             r.stage, r.closes_at, now() >= r.closes_at AS closed,
             g.answer, g.opted_out, g.extra_confirmed, g.extra_unconfirmed, g.large_pending, g.dietary,
-            g.first_yes_at, g.host_note, g.held_back, g.email
+            g.first_yes_at, g.host_note, g.held_back, g.email, g.bounced, g.result
           FROM messages m
           JOIN runs r ON r.id = m.run_id
           JOIN guests g ON g.run_id = m.run_id AND g.file_row = m.file_row
           WHERE m.kind = 'reply' AND m.read_at IS NULL
             AND (${only}::bigint[] IS NULL OR m.run_id = ANY(${only}::bigint[]))
+            -- A late reply waits until the results are out, which decide how it is answered.
+            AND NOT (r.stage IN ('sending', 'collecting', 'closing') AND coalesce(m.received_at > r.closes_at, false))
             AND NOT (m.run_id::text || ':' || m.file_row::text = ANY(${stuck}::text[]))
           ORDER BY m.run_id, m.file_row, m.received_at, m.message_id
         ) AS oldest ORDER BY received_at, message_id LIMIT ${AT_ONCE}`;
@@ -57,9 +97,18 @@ export function readPending(
       // Ask the AI about all of them at once, then apply the answers one by one.
       const asked = await Promise.all(batch.map(async (m) => {
         // M9: after close, or once stopped, a reply is kept but not counted.
-        const late = !["sending", "collecting", "closing"].includes(m.stage) ||
-          (m.closes_at !== null && new Date(m.received_at) > new Date(m.closes_at));
-        if (late) return { m, late: true as const };
+        const afterClose = m.closes_at !== null && new Date(m.received_at) > new Date(m.closes_at);
+        if (!["sending", "collecting", "closing"].includes(m.stage) || afterClose) {
+          // After a normal close, the AI is asked what a late reply says, because a late "no" gets no email.
+          if (m.stage !== "done" || !afterClose || !hasWords(m.body ?? "")) return { m, late: true as const, reading: null };
+          try {
+            return { m, late: true as const, reading: await reader(m.body, "Replies have closed.") };
+          } catch (error) {
+            if (!(error instanceof AiUnavailable)) throw error;
+            console.error("AI unavailable", error.message);
+            return { m, late: "unread" as const };
+          }
+        }
         const emails = await sql`
           SELECT kind, status FROM outbox WHERE run_id = ${m.run_id} AND file_row = ${m.file_row}`;
         const gone = emails.filter((e) => GOING.includes(e.status as string)) as { kind: string }[];
@@ -80,12 +129,13 @@ export function readPending(
 
       for (const item of asked) {
         const { m } = item;
+        if (item.late === "unread") { // tried again at the next check
+          aiFailed = true;
+          stuck.push(`${m.run_id}:${m.file_row}`);
+          continue;
+        }
         if (item.late) {
-          const inTime = m.closes_at !== null && new Date(m.received_at) <= new Date(m.closes_at);
-          await sql`
-            UPDATE messages SET read_at = now(), outcome = ${m.stage === "stopped" ? "The event was stopped. Not counted."
-              : inTime ? "Read after the report was made. Not counted." : "Arrived after the list closed. Not counted."}
-            WHERE message_id = ${m.message_id}`;
+          if (await finishLate(sql, m as LateRow, item.reading)) touched.add(m.run_id);
           read++;
           continue;
         }
@@ -140,7 +190,7 @@ export function readPending(
         read++;
       }
       // Nothing in this round could be read: the AI is down, so stop and try at the next check (S7).
-      if (asked.every((a) => !a.late && !a.reading)) break;
+      if (asked.every((a) => a.late === "unread" || (!a.late && !a.reading))) break;
     }
     return { read, runs: [...touched], aiFailed };
   });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ASK_LINE, fileErrors, formatTime, invitation, replyAddress } from "../src/lib/emails.ts";
 import { sendFailure } from "../src/lib/outbox.ts";
-import { kindOf, matcher, newText, readSource, type Invited, type MailHead } from "../src/lib/mail-text.ts";
+import { kindOf, matcher, newText, possibleReply, readSource, type Invited, type MailHead, type Watched } from "../src/lib/mail-text.ts";
 
 const US = "events@gmail.com";
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute));
@@ -152,4 +152,19 @@ test("when Gmail says slow down, no guest loses a try", () => {
   assert.equal(sendFailure({ responseCode: 421, command: "DATA", response: "421-4.7.0 Try again later" }), "limit");
   assert.equal(sendFailure({ responseCode: 454, command: "AUTH", response: "454 4.7.0 Too many login attempts" }), "limit");
   assert.equal(sendFailure({ responseCode: 451, command: "DATA", response: "451 4.3.0 Mail server temporarily unavailable" }), "temporary");
+});
+
+test("a possible reply from an unknown address is spotted by guest name or event name, nothing looser", () => {
+  const events: Watched[] = [{
+    runId: "7", eventId: "EV-01", eventName: "Annual Client Dinner", hostEmail: "host@acme.com", since: at(0),
+    guests: [{ id: "G001", name: "Neha Joshi" }, { id: "G002", name: "Ravi" }],
+  }];
+  const find = (over: Partial<MailHead>) => possibleReply(head({ from: "x@else.com", ...over }), events);
+  assert.deepEqual(find({ fromName: "NEHA  JOSHI" }), { runId: "7", maybe: "G001 Neha Joshi" });
+  assert.deepEqual(find({ subject: "About the annual client dinner" }), { runId: "7", maybe: null });
+  assert.deepEqual(find({ subject: "Re: [ev-01] hello" }), { runId: "7", maybe: null });
+  assert.equal(find({ fromName: "Ravi" }), null); // a first name alone is too little
+  assert.equal(find({ subject: "Dinner tonight?" }), null);
+  assert.equal(find({ fromName: "Neha Joshi", receivedAt: at(-5) }), null); // older than the event
+  assert.equal(find({ from: "host@acme.com", subject: "Annual Client Dinner" }), null);
 });
