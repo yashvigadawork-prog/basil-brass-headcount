@@ -1,35 +1,35 @@
-import { checkFile, isTestAddress, type Issue } from "@/lib/check-file";
-import { MAX_BYTES, ONE_FILE, TOO_BIG } from "@/lib/limits";
+import { isTestAddress } from "@/lib/check-file";
+import { db } from "@/lib/db";
+import { findPrevious, fingerprint, type Previous } from "@/lib/runs";
+import { failure, readUpload, wrongMethod, type Failure } from "@/lib/upload-request";
 
 export type Preview = {
   eventId: string; eventName: string; guests: number; vips: number; capacity: number;
   reminderMinutes: number[]; windowMinutes: number; testGuests: number; hostIsTest: boolean;
 };
 export type CheckResponse =
-  | { ok: true; warnings: string[]; preview: Preview }
-  | { ok: false; warnings?: string[]; errors: Issue[] };
-
-const failure = (status: number, message: string) =>
-  Response.json({ ok: false, errors: [{ sheet: null, row: null, column: null, message }] } satisfies CheckResponse, { status });
+  | { ok: true; warnings: string[]; preview: Preview; previous: Previous | null }
+  | Failure;
 
 export async function POST(request: Request) {
   try {
-    const form = await request.formData().catch(() => null);
-    const files = form ? [...form.values()].filter((v) => typeof v !== "string") : [];
-    if (files.length > 1) return failure(400, ONE_FILE);
-    const file = form?.get("file");
-    if (!file || typeof file === "string") return failure(400, 'Send one .xlsx file in a form field called "file".');
-    if (file.size > MAX_BYTES) return failure(422, TOO_BIG);
+    const upload = await readUpload(request);
+    if (upload.response) return upload.response;
+    const { event, guests, warnings } = upload.result;
 
-    const result = await checkFile(file.name, Buffer.from(await file.arrayBuffer()), process.env.GMAIL_ADDRESS);
-    if (!result.ok) {
-      return Response.json({ ok: false, errors: result.errors, warnings: result.warnings } satisfies CheckResponse,
-        { status: result.wrongType ? 400 : 422 });
-    }
-    const { event, guests, warnings } = result;
+    // Checking still works if the database is unavailable (S10). Upload decides again anyway.
+    const sql = db();
+    const previous = sql
+      ? await findPrevious(sql, event.id, guests, fingerprint(upload.bytes)).catch((error) => {
+          console.error("previous run lookup failed", error);
+          return null;
+        })
+      : null;
+
     return Response.json({
       ok: true,
       warnings,
+      previous,
       preview: {
         eventId: event.id,
         eventName: event.name,
@@ -49,9 +49,5 @@ export async function POST(request: Request) {
   }
 }
 
-const wrongMethod = () => {
-  const response = failure(405, "Use POST to check a file.");
-  response.headers.set("Allow", "POST");
-  return response;
-};
-export { wrongMethod as GET, wrongMethod as PUT, wrongMethod as PATCH, wrongMethod as DELETE };
+const reject = wrongMethod("POST", "Use POST to check a file.");
+export { reject as GET, reject as PUT, reject as PATCH, reject as DELETE };

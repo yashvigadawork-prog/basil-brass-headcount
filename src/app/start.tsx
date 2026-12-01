@@ -1,15 +1,19 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { MAX_BYTES, ONE_FILE, TOO_BIG } from "@/lib/limits";
 import type { Issue } from "@/lib/check-file";
+import type { Mode, Previous } from "@/lib/runs";
 import type { CheckResponse, Preview } from "./api/check/route";
+import type { UploadResponse } from "./api/upload/route";
 
 type State =
   | { kind: "empty" }
   | { kind: "checking"; name: string }
   | { kind: "errors"; errors: Issue[]; warnings: string[] }
-  | { kind: "ready"; preview: Preview; warnings: string[] }
+  | { kind: "ready"; preview: Preview; warnings: string[]; previous: Previous | null; file: File }
   | { kind: "failed"; message: string; file: File };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -36,7 +40,7 @@ export function Start() {
       const result = (await response.json()) as CheckResponse;
       if (response.status >= 500) throw new Error("server");
       next = result.ok
-        ? { kind: "ready", preview: result.preview, warnings: result.warnings }
+        ? { kind: "ready", preview: result.preview, warnings: result.warnings, previous: result.previous, file }
         : { kind: "errors", errors: result.errors, warnings: result.warnings ?? [] };
     } catch {
       next = {
@@ -82,7 +86,16 @@ export function Start() {
       <p role="status" className={status ? "font-semibold" : "sr-only"}>{status}</p>
 
       {state.kind === "errors" && <Errors errors={state.errors} warnings={state.warnings} />}
-      {state.kind === "ready" && <Ready preview={state.preview} warnings={state.warnings} />}
+      {state.kind === "ready" && (
+        <Ready
+          preview={state.preview}
+          warnings={state.warnings}
+          previous={state.previous}
+          file={state.file}
+          onRejected={(errors, warnings) => setState({ kind: "errors", errors, warnings })}
+          onDone={() => setState({ kind: "empty" })}
+        />
+      )}
       {state.kind === "failed" && (
         <button type="button" onClick={() => check([state.file])} className="btn btn-primary self-start">
           Retry
@@ -171,7 +184,48 @@ function Errors({ errors, warnings }: { errors: Issue[]; warnings: string[] }) {
   );
 }
 
-function Ready({ preview: p, warnings }: { preview: Preview; warnings: string[] }) {
+function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
+  preview: Preview;
+  warnings: string[];
+  previous: Previous | null;
+  file: File;
+  onRejected: (errors: Issue[], warnings: string[]) => void;
+  onDone: () => void;
+}) {
+  const router = useRouter();
+  const sameId = previous?.kind === "same-id" ? previous : null;
+  const [mode, setMode] = useState<Mode | undefined>(sameId?.preselect);
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState("");
+  const busy = useRef(false); // blocks a double click before the button re-renders as disabled (W4)
+
+  async function send() {
+    if (busy.current) return;
+    busy.current = true;
+    setSending(true);
+    setProblem("");
+    try {
+      const body = new FormData();
+      body.set("file", file);
+      if (mode) body.set("mode", mode);
+      const response = await fetch("/api/upload", { method: "POST", body });
+      const result = (await response.json()) as UploadResponse;
+      if (result.ok) {
+        router.push(result.url);
+        onDone(); // so Back shows an empty start page, not a locked button
+        return;
+      }
+      if (response.status === 422 || response.status === 400) return onRejected(result.errors, result.warnings ?? []);
+      setProblem(result.errors[0].message);
+    } catch {
+      setProblem(navigator.onLine
+        ? "The event could not be created. Try again."
+        : "You are offline. Reconnect, then try again.");
+    }
+    busy.current = false;
+    setSending(false);
+  }
+
   const steps = [
     "Invite now",
     ...p.reminderMinutes.map((m, i) => `Reminder ${i + 1} after ${m} min`),
@@ -196,12 +250,57 @@ function Ready({ preview: p, warnings }: { preview: Preview; warnings: string[] 
       <p>The list closes {plural(p.windowMinutes, "minute")} after the first invitation.</p>
       {testNotes.map((n) => <p key={n} className="text-slate">{n}</p>)}
       <Warnings warnings={warnings} />
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" data-testid="send-invitations" disabled aria-describedby="not-built" className="btn btn-primary">
-          Send invitations
-        </button>
-        <p id="not-built" className="text-sm text-slate">Sending is not built yet.</p>
-      </div>
+      {previous?.kind === "same-file" ? (
+        <div className="flex flex-col items-start gap-3">
+          <p className="font-semibold">This file already has a running event. Nothing new will be created.</p>
+          <Link href={`/e/${previous.token}`} className="btn btn-primary">Open the event</Link>
+        </div>
+      ) : (
+        <>
+          {sameId && (
+            <fieldset className="flex flex-col gap-2 rounded-lg border border-brass p-3" disabled={sending}>
+              <legend className="px-1 font-semibold">{p.eventId} has been used before. What is this upload?</legend>
+              {sameId.saidNo.length > 0 && (
+                <p className="wrap-anywhere">Said no, or asked to be left alone: {sameId.saidNo.join(", ")}</p>
+              )}
+              {([
+                ["correction", "Corrected list for the same event",
+                  `${sameId.active ? "The old run stops. " : ""}People who said no or asked to be left alone are not emailed and show as declined. Everyone else is invited again.`],
+                ["new", "New event or test",
+                  `Everyone on this list is invited.${sameId.active ? " The old run keeps going." : ""}`],
+              ] as const).map(([value, label, effect]) => (
+                <label key={value} className="flex min-h-11 cursor-pointer gap-3 py-1">
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={value}
+                    checked={mode === value}
+                    onChange={() => setMode(value)}
+                    className="mt-1 size-5 shrink-0 accent-basil"
+                  />
+                  <span><b>{label}</b><br /><span className="text-sm text-slate">{effect}</span></span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {problem && <p role="alert" className="font-semibold text-brick">{problem}</p>}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              data-testid="send-invitations"
+              onClick={send}
+              disabled={sending}
+              aria-describedby="send-note"
+              className="btn btn-primary"
+            >
+              {sending ? "Creating the event…" : "Send invitations"}
+            </button>
+            <p id="send-note" className="text-sm text-slate">
+              For now this creates the event only. No emails are sent yet.
+            </p>
+          </div>
+        </>
+      )}
     </section>
   );
 }

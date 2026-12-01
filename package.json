@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "db:setup": "node --env-file=.env scripts/setup-db.ts",
+    "test:db": "node --env-file=.env --test tests/db/*.test.ts"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "fflate": "^0.8.3",
     "next": "16.4.6",
     "react": "19.3.0",
