@@ -9,10 +9,10 @@ import { Icon, type IconName } from "./icons";
 import { time } from "./time";
 
 const GROUPS: Record<Group, { name: string; icon: IconName; colour: string }> = {
-  coming: { name: "Coming", icon: "check", colour: "text-basil" },
-  waitlist: { name: "Waitlist", icon: "queue", colour: "text-plum" },
-  waiting: { name: "Waiting", icon: "clock", colour: "text-slate" },
-  notComing: { name: "Not coming", icon: "cross", colour: "text-slate" },
+  coming: { name: "Coming", icon: "check", colour: "bg-basil/12 text-basil-deep" },
+  waitlist: { name: "Waitlist", icon: "queue", colour: "bg-plum/12 text-plum" },
+  waiting: { name: "Waiting", icon: "clock", colour: "bg-brass/22 text-brass-text" },
+  notComing: { name: "Not coming", icon: "cross", colour: "bg-slate/12 text-slate" },
 };
 
 const invited = (s: SentEmail) => s.status === "sent" || s.status === "recorded";
@@ -59,12 +59,12 @@ function Timeline({ guest: g }: { guest: GuestView }) {
   if (entries.length === 0) return null;
   return (
     <details>
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm underline">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-basil underline underline-offset-4">
         Emails and replies ({entries.length}) for {g.id}
       </summary>
-      <ol className="flex flex-col gap-3 border-l-2 border-basil pl-3">
+      <ol className="mb-2 divide-y divide-line bg-page px-4">
         {entries.map((e, i) => (
-          <li key={i} className="text-sm">
+          <li key={i} className="py-3 text-sm">
             <p className="font-semibold">{e.title}</p>
             {e.at && <p className="text-slate">{time(e.at)}</p>}
             {e.note && <p className="whitespace-pre-line text-slate">{e.note}</p>}
@@ -113,7 +113,7 @@ function AddReply({ token, guest, refresh, announce }: {
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <button type="button" className="inline-flex min-h-11 items-center text-sm underline" aria-expanded={open}
+      <button type="button" className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-basil underline underline-offset-4" aria-expanded={open}
         onClick={() => { setOpen(!open); setMessage(""); }}>
         {open ? "Cancel" : "Add a reply"} for {guest}
       </button>
@@ -121,7 +121,7 @@ function AddReply({ token, guest, refresh, announce }: {
         <form onSubmit={save} className="flex w-full flex-col items-start gap-2">
           <label htmlFor={`reply-${guest}`} className="text-sm">What did {guest} say?</label>
           <textarea id={`reply-${guest}`} rows={3} maxLength={4000} value={text}
-            onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border border-slate bg-panel p-2" />
+            onChange={(e) => setText(e.target.value)} className="field" />
           <p className="text-sm text-slate">
             It is read like an email reply, and the guest may get an email back. Test addresses are not emailed.
           </p>
@@ -149,13 +149,12 @@ export function Guests({ run, groupOf, final, token, refresh }: {
   ];
 
   return (
-    <section aria-labelledby="guests-heading" className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
-      <h2 id="guests-heading" className="font-display text-2xl">Guests</h2>
+    <section aria-labelledby="guests-heading" className="panel flex flex-col gap-4">
+      <h2 id="guests-heading" className="title">Guests</h2>
       <p role="status" className="sr-only">{said}</p>
       <div role="group" aria-label="Show a group" className="flex flex-wrap gap-2">
         {choices.map((c) => (
-          <button key={c.key} type="button" aria-pressed={filter === c.key} onClick={() => setFilter(c.key)}
-            className={`btn px-3 ${filter === c.key ? "btn-primary" : "btn-secondary"}`}>
+          <button key={c.key} type="button" aria-pressed={filter === c.key} onClick={() => setFilter(c.key)} className="chip">
             {c.name} {c.count}
           </button>
         ))}
@@ -163,29 +162,37 @@ export function Guests({ run, groupOf, final, token, refresh }: {
       <label className="flex flex-col gap-1 text-sm">
         Search guests
         <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          className="min-h-11 w-full min-w-0 rounded-lg border border-slate bg-panel px-3 text-base" />
+          placeholder="Name, ID or email" className="field placeholder:text-slate" />
       </label>
       {shown.length === 0 && <p role="status">No guests match. Choose All or clear the search.</p>}
-      <ul className="divide-y divide-slate/20">
+      <ul className="divide-y divide-line border-t border-line">
         {shown.map((g) => {
           const group = groupOf(g);
           const reply = g.received.findLast((m) => m.kind === "reply");
           return (
-            <li key={g.id} data-testid="guest-row" className="flex flex-col gap-1 py-3 wrap-anywhere">
-              <p>
-                <b>{g.id}</b> {g.name}{" "}
-                {g.vip && <span className="rounded-md bg-brass px-1.5 font-semibold">VIP</span>}
-              </p>
-              <p className="text-sm text-slate">{g.email}</p>
-              <p className={`flex items-start gap-1.5 font-semibold ${GROUPS[group].colour}`}>
-                <Icon name={GROUPS[group].icon} className="mt-1 size-4" />
-                <span>{words(g, group, final)}</span>
-              </p>
-              {reply && <p className="text-sm text-slate">Replied {time(reply.at)}</p>}
-              {g.testAddress && <p className="text-sm text-slate">Test address: recorded, not emailed</p>}
+            <li key={g.id} data-testid="guest-row" className="flex flex-col gap-2 py-4 wrap-anywhere">
+              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between md:gap-6">
+                <div className="min-w-0">
+                  <p className="text-lg">
+                    <b>{g.name}</b> <span className="text-sm text-slate">{g.id}</span>
+                    {g.vip && <> <span className="vip">VIP</span></>}
+                  </p>
+                  <p className="text-sm text-slate">{g.email}</p>
+                  {g.testAddress && <p className="text-sm text-slate">Test address: recorded, not emailed</p>}
+                </div>
+                <div className="flex flex-col items-start gap-1 md:max-w-[55%] md:items-end md:text-right">
+                  <p className={`inline-flex items-start gap-1.5 rounded-2xl px-3 py-1 text-sm font-semibold ${GROUPS[group].colour}`}>
+                    <Icon name={GROUPS[group].icon} className="mt-0.5 size-4" />
+                    <span>{words(g, group, final)}</span>
+                  </p>
+                  {reply && <p className="text-sm text-slate">Replied {time(reply.at)}</p>}
+                </div>
+              </div>
               {g.hostNote && <p className="text-sm">From their reply: {g.hostNote}</p>}
-              <Timeline guest={g} />
-              {run.canAddReply && <AddReply token={token} guest={g.id} refresh={refresh} announce={setSaid} />}
+              <div className="flex flex-wrap items-start gap-x-6 *:min-w-0 has-[details[open]]:flex-col has-[form]:flex-col has-[details[open]]:*:w-full has-[form]:*:w-full">
+                <Timeline guest={g} />
+                {run.canAddReply && <AddReply token={token} guest={g.id} refresh={refresh} announce={setSaid} />}
+              </div>
             </li>
           );
         })}

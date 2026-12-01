@@ -9,6 +9,7 @@ import { needsYou, room } from "@/lib/room";
 import { remember } from "@/lib/recent";
 import type { RunResponse } from "@/app/api/runs/[token]/route";
 import { NotFoundMessage } from "@/app/not-found-message";
+import { Brand, Simple } from "@/app/brand";
 import { CheckButton, CopyButton, Countdown, StageBar, StopButton } from "./controls";
 import { Guests } from "./guests";
 import { Report } from "./report";
@@ -21,10 +22,17 @@ type State =
   | { kind: "missing" }
   | { kind: "failed"; message: string };
 
-const SHELL = "mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-10";
-
 export function Loading() {
-  return <main className={SHELL}><p role="status">Loading the event…</p></main>;
+  return (
+    <main className="flex w-full flex-1 flex-col">
+      <header className="night masthead">
+        <div className="wrap flex flex-col gap-6 py-6 pb-10">
+          <div><Brand /></div>
+          <p role="status" className="font-display text-3xl">Loading the event…</p>
+        </div>
+      </header>
+    </main>
+  );
 }
 
 async function load(token: string): Promise<State> {
@@ -98,15 +106,15 @@ export function EventView({ token }: { token: string }) {
   if (state.kind === "missing") return <NotFoundMessage />;
   if (state.kind === "failed") {
     return (
-      <main className={SHELL}>
-        <p role="status" className="font-semibold">{state.message}</p>
-        <button type="button" className="btn btn-primary self-start" onClick={() => {
+      <Simple title="The event could not be loaded">
+        <p role="status" className="text-lg font-semibold">{state.message}</p>
+        <button type="button" className="btn btn-primary" onClick={() => {
           setState({ kind: "loading" });
           refresh();
         }}>
           Retry
         </button>
-      </main>
+      </Simple>
     );
   }
   return <Run {...state} token={token} refresh={refresh} />;
@@ -130,56 +138,61 @@ function Run({ run, loadedAt, announce, stale, token, refresh }: Extract<State, 
   const state = room(run);
   const live = ["sending", "collecting", "closing"].includes(run.stage);
   return (
-    <main className={SHELL}>
-      <header className="flex flex-col gap-2">
-        <Link href="/" className="inline-flex min-h-11 items-center self-start font-display text-2xl underline">
-          Basil &amp; Brass
-        </Link>
-        <h1 className="font-display text-4xl text-balance wrap-anywhere">{run.eventName}</h1>
-        <p className="wrap-anywhere">
-          {run.eventId} · {run.capacity} {run.capacity === 1 ? "seat" : "seats"} · {run.guests.length}{" "}
-          {run.guests.length === 1 ? "guest" : "guests"}, {vips} VIP
-        </p>
-        <CopyButton label="Copy event link" text={() => window.location.href} />
-        <p className="text-sm text-slate">This link is the way back to the event. Anyone who has it can see the guest list.</p>
+    <main className="flex w-full flex-1 flex-col">
+      <header className="night masthead">
+        <div className="wrap flex flex-col gap-6 py-6 pb-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Brand />
+            <CopyButton label="Copy event link" text={() => window.location.href} className="btn btn-ghost" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <h1 className="font-display text-4xl leading-tight wrap-anywhere sm:text-5xl">{run.eventName}</h1>
+            <p className="text-mist wrap-anywhere">
+              {run.eventId} · {run.capacity} {run.capacity === 1 ? "seat" : "seats"} · {run.guests.length}{" "}
+              {run.guests.length === 1 ? "guest" : "guests"}, {vips} VIP
+            </p>
+          </div>
+          <section aria-label="Where the event is" className="flex flex-col gap-4 border-t border-ivory/20 pt-5 md:flex-row md:items-end md:justify-between">
+            <div className="flex flex-col gap-3">
+              <StageBar stage={run.stage} />
+              <p role="status" data-testid="run-status" className="text-lg font-semibold">{statusLine(run)}</p>
+              <p role="status" className={stale ? "font-semibold text-ember" : "sr-only"}>
+                {stale ? "Reconnecting. This may be out of date." : ""}
+              </p>
+              {run.replacedBy && (
+                <Link href={`/e/${run.replacedBy}`} className="link">A corrected list replaced this run. Open it</Link>
+              )}
+            </div>
+            {run.closesAt && live && (
+              <div className="shrink-0 md:text-right">
+                {run.stage !== "closing" && <Countdown closesAt={run.closesAt} />}
+                <p className="text-sm text-mist">Close time: {time(run.closesAt)}</p>
+              </div>
+            )}
+          </section>
+          <p className="text-sm text-mist">This page’s link is the way back to the event. Anyone who has it can see the guest list.</p>
+        </div>
       </header>
 
-      <section aria-label="Where the event is" className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
-        <StageBar stage={run.stage} />
-        <p role="status" data-testid="run-status" className="font-semibold">{statusLine(run)}</p>
-        <p role="status" className={stale ? "font-semibold text-brick" : "sr-only"}>
-          {stale ? "Reconnecting. This may be out of date." : ""}
-        </p>
-        {run.closesAt && live && (
-          <div>
-            {run.stage !== "closing" && <Countdown closesAt={run.closesAt} />}
-            <p className="text-sm text-slate">Close time: {time(run.closesAt)}</p>
-          </div>
-        )}
-        {run.replacedBy && (
-          <Link href={`/e/${run.replacedBy}`} className="inline-flex min-h-11 items-center self-start underline">
-            A corrected list replaced this run. Open it
-          </Link>
-        )}
-      </section>
+      <div className="wrap flex flex-col gap-6 py-8">
+        {run.report && <Report run={run} />}
 
-      {run.report && <Report run={run} />}
+        <div className="grid items-start gap-6 *:min-w-0 md:grid-cols-[3fr_2fr]">
+          <RoomPanel state={state} capacity={run.capacity} />
+          <SidePanel state={state} needs={needsYou(run, state, loadedAt)}>
+            {(live || run.unsent || run.watchingLate) && run.stage !== "stopped" && (
+              <div className="flex flex-col gap-1 border-t border-line pt-4">
+                <CheckButton token={token} refresh={refresh} />
+                <p className="text-sm text-slate">While this page is open it also checks every 20 seconds.</p>
+              </div>
+            )}
+            {live && <StopButton token={token} refresh={refresh} />}
+          </SidePanel>
+        </div>
 
-      <div className="grid items-start gap-4 *:min-w-0 md:grid-cols-[3fr_2fr]">
-        <RoomPanel state={state} capacity={run.capacity} />
-        <SidePanel state={state} needs={needsYou(run, state, loadedAt)}>
-          {(live || run.unsent || run.watchingLate) && run.stage !== "stopped" && (
-            <>
-              <CheckButton token={token} refresh={refresh} />
-              <p className="text-sm text-slate">While this page is open it also checks every 20 seconds.</p>
-            </>
-          )}
-          {live && <StopButton token={token} refresh={refresh} />}
-        </SidePanel>
+        <p role="status" className="sr-only">{announce}</p>
+        <Guests run={run} groupOf={state.group} final={state.final} token={token} refresh={refresh} />
       </div>
-
-      <p role="status" className="sr-only">{announce}</p>
-      <Guests run={run} groupOf={state.group} final={state.final} token={token} refresh={refresh} />
     </main>
   );
 }

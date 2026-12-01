@@ -1,16 +1,25 @@
 @import "tailwindcss";
 
-/* Tokens: build spec 5.2. Spacing is Tailwind's 4px scale. Borders, no shadows. */
+/* An events house: deep leaf green, brass and soft stone green. Marcellus for headings, Hanken for everything else.
+   Spacing is Tailwind's 4px scale. Hairlines, no shadows. */
 @theme inline {
-  --color-page: #edf2ee;
-  --color-panel: #ffffff;
-  --color-text: #123528;
-  --color-basil: #1f6b4a;
-  --color-brass: #c29a52;
-  --color-brass-text: #7a5a1e;
-  --color-plum: #74406f;
-  --color-slate: #55625c;
-  --color-brick: #a8322a;
+  --color-page: #eaeee6;
+  --color-panel: #fdfdfa;
+  --color-line: #d3d9ca;
+  --color-text: #14281f;
+  --color-night: #0e2a20;
+  --color-ivory: #f7f1e3;
+  --color-mist: #bccbbf;
+  --color-basil: #1b5a3f;
+  --color-basil-deep: #12422d;
+  --color-brass: #cba75f;
+  --color-brass-light: #e6cd93;
+  --color-brass-text: #6b4e16;
+  --color-plum: #6c3866;
+  --color-plum-light: #e8c3e2;
+  --color-slate: #4b5a52;
+  --color-brick: #962a24;
+  --color-ember: #ffb9ad;
   --font-sans: var(--font-hanken), sans-serif;
   --font-display: var(--font-marcellus), serif;
 }
@@ -26,6 +35,9 @@
     outline: 3px solid var(--color-text);
     outline-offset: 2px;
   }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
   p, li, legend, summary {
     text-wrap: pretty;
   }
@@ -33,52 +45,91 @@
     overflow-wrap: break-word;
     min-width: 0;
   }
-}
-
-@layer components {
-  .btn {
-    @apply inline-flex min-h-11 max-w-full cursor-pointer items-center justify-center rounded-lg border-2 border-basil px-5 text-center font-semibold;
-  }
-  .btn-primary {
-    @apply bg-basil text-white;
-  }
-  .btn-secondary {
-    @apply bg-panel text-basil;
-  }
-  .btn:disabled {
-    @apply cursor-not-allowed border-slate bg-slate text-white;
-  }
-}
-
-@layer base {
   ::selection {
     background: var(--color-brass);
-    color: var(--color-text);
+    color: var(--color-night);
   }
   input, textarea {
     caret-color: var(--color-basil);
   }
 }
 
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-5xl px-4 sm:px-6;
+  }
+  /* The dark surfaces. The focus ring turns light on them. */
+  .night {
+    @apply bg-night text-ivory;
+  }
+  .night :focus-visible {
+    outline-color: var(--color-brass-light);
+  }
+  .masthead {
+    @apply border-b-2 border-brass;
+  }
+  .panel {
+    @apply rounded-xl border border-line bg-panel p-5 sm:p-7;
+  }
+  .title {
+    @apply font-display text-2xl sm:text-3xl;
+  }
+
+  .btn {
+    @apply inline-flex min-h-12 max-w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-basil px-6 text-center font-semibold tracking-wide;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out;
+  }
+  .btn-primary {
+    @apply bg-basil text-white hover:bg-basil-deep;
+  }
+  .btn-secondary {
+    @apply bg-transparent text-basil hover:bg-basil/10;
+  }
+  .btn-ghost {
+    @apply border-brass-light/70 bg-transparent text-ivory hover:bg-ivory/10;
+  }
+  .btn-danger {
+    @apply border-brick bg-transparent text-brick hover:bg-brick/10;
+  }
+  .btn:disabled {
+    @apply cursor-not-allowed border-slate bg-slate text-white;
+  }
+  .link {
+    @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold underline decoration-brass decoration-2 underline-offset-4;
+  }
+  .field {
+    @apply min-h-12 w-full min-w-0 rounded-md border border-slate bg-panel px-3 py-2 text-base;
+  }
+  .chip {
+    @apply inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-slate px-4 text-sm font-semibold hover:bg-night/5;
+  }
+  .chip[aria-pressed="true"] {
+    @apply border-night bg-night text-ivory;
+  }
+  .vip {
+    @apply ml-1 inline-block rounded-sm bg-brass px-1.5 align-middle text-xs font-bold text-night;
+  }
+}
+
 /* The one planned motion (5.5): a seat springs in when it fills. Colour transitions only run on a change. */
 @layer components {
   .seat {
-    @apply flex size-7 items-center justify-center rounded-full border-2 text-sm font-bold;
+    @apply flex size-8 items-center justify-center rounded-full border-2 text-sm font-bold;
     transition: background-color 0.35s ease-out, border-color 0.35s ease-out,
       transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .seat-vip {
-    @apply border-text bg-brass text-text;
+    @apply border-brass-light bg-brass text-night;
   }
   .seat-guest {
-    @apply border-basil bg-basil text-white;
+    @apply border-ivory bg-ivory text-night;
   }
   .seat-empty {
-    @apply border-dashed border-slate bg-panel;
-    transform: scale(0.88);
+    @apply border-dashed border-mist/70 bg-transparent;
+    transform: scale(0.86);
   }
   @media (prefers-reduced-motion: reduce) {
-    .seat {
+    .seat, .btn {
       transition: none;
     }
   }

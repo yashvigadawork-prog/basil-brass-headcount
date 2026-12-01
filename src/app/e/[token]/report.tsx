@@ -16,29 +16,31 @@ export function Report({ run }: { run: RunView }) {
   const escalations = run.hostEmails.filter((e) => e.kind === "E7");
 
   return (
-    <section aria-labelledby="report-heading" className="flex flex-col gap-3 rounded-xl border-2 border-basil bg-panel p-4">
-      <h2 id="report-heading" className="font-display text-2xl">Final headcount</h2>
+    <section aria-labelledby="report-heading" className="panel flex flex-col gap-4 border-2 border-brass">
+      <h2 id="report-heading" className="font-display text-3xl sm:text-4xl">Final headcount</h2>
       {report.incomplete && <p role="alert" className="font-semibold text-brick">Check before forwarding.</p>}
       <pre data-testid="final-report"
-        className="bg-page p-3 font-mono text-sm whitespace-pre-wrap wrap-anywhere">
+        className="rounded-md bg-page p-4 font-mono text-sm leading-7 whitespace-pre-wrap tabular-nums wrap-anywhere">
         {report.text}
       </pre>
       <CopyButton label="Copy report" text={() => report.text} className="btn btn-primary" />
-      <p className="font-semibold">{sentLine(finalEmail)}</p>
-      <p>Not sent to the caterer. Check it, then forward it yourself.</p>
+      <div>
+        <p className="font-semibold">{sentLine(finalEmail)}</p>
+        <p className="text-slate">Not sent to the caterer. Check it, then forward it yourself.</p>
+      </div>
       <CatererDraft eventId={run.eventId} eventName={run.eventName} report={report.text} incomplete={report.incomplete} />
 
       <div data-testid="escalations" className="flex flex-col gap-2">
         {escalations.map((e) => (
-          <div key={e.subject} className="border-t border-brick pt-2 wrap-anywhere">
-            <p className="font-semibold">{e.subject}</p>
+          <div key={e.subject} className="border-t border-line pt-3 wrap-anywhere">
+            <p className="font-semibold text-brick">{e.subject}</p>
             <p className="whitespace-pre-wrap text-sm">{e.body}</p>
           </div>
         ))}
       </div>
 
       <details>
-        <summary className="flex min-h-11 cursor-pointer items-center underline">
+        <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-basil underline underline-offset-4">
           Emails to the host ({run.hostEmails.length})
         </summary>
         <ul className="flex flex-col gap-3">

@@ -10,6 +10,7 @@ import type { Emailed } from "@/lib/file-errors";
 import type { Mode, Previous } from "@/lib/runs";
 import type { CheckResponse, Preview } from "./api/check/route";
 import type { UploadResponse } from "./api/upload/route";
+import { Brand } from "./brand";
 
 type State =
   | { kind: "empty" }
@@ -64,9 +65,10 @@ export function Start() {
     failed: state.kind === "failed" ? state.message : "",
   }[state.kind];
 
+  const compact = state.kind === "ready" || state.kind === "errors";
   return (
     <main
-      className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:py-16"
+      className="flex w-full flex-1 flex-col"
       onDragOver={(e) => {
         e.preventDefault(); // otherwise the browser opens a dropped file
         setDragging(true);
@@ -80,66 +82,98 @@ export function Start() {
         check([...e.dataTransfer.files]);
       }}
     >
-      <header className="flex flex-col gap-3">
-        <p className="font-display text-2xl">Basil &amp; Brass</p>
-        <h1 className="font-display text-4xl text-balance sm:text-5xl">Get a headcount you can trust.</h1>
+      <header className="night masthead">
+        <div className={`wrap flex flex-col gap-6 py-6 ${compact ? "pb-10" : "pb-24"}`}>
+          <div><Brand /></div>
+          <h1 className="max-w-2xl font-display text-4xl leading-tight sm:text-6xl">Get a headcount you can trust.</h1>
+          {!compact && (
+            <>
+              <p className="max-w-xl text-lg text-mist">
+                Upload one guest list. Every guest is invited by email, their replies are read, quiet guests are
+                reminded, and you get the final count.
+              </p>
+              <ol aria-label="How it works" className="flex flex-col gap-3 sm:flex-row sm:gap-8">
+                {["Upload your guest list", "Guests reply by email", "You get the final headcount"].map((step, i) => (
+                  <li key={step} className="flex items-center gap-3">
+                    <span aria-hidden="true" className="flex size-8 items-center justify-center rounded-full border border-brass text-sm font-bold text-brass-light">{i + 1}</span>
+                    {step}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
       </header>
 
-      <p role="status" className={status ? "font-semibold" : "sr-only"}>{status}</p>
-
-      {state.kind === "errors" && <Errors errors={state.errors} warnings={state.warnings} emailed={state.emailed} />}
-      {state.kind === "ready" && (
-        <Ready
-          preview={state.preview}
-          warnings={state.warnings}
-          previous={state.previous}
-          file={state.file}
-          onRejected={(errors, warnings, emailed) => setState({ kind: "errors", errors, warnings, emailed })}
-          onDone={() => setState({ kind: "empty" })}
-        />
-      )}
-      {state.kind === "failed" && (
-        <button type="button" onClick={() => check([state.file])} className="btn btn-primary self-start">
-          Retry
-        </button>
-      )}
-
-      <div
-        className={`flex flex-col items-center gap-4 rounded-xl border-2 border-dashed bg-panel px-4 text-center ${
-          state.kind === "ready" || state.kind === "errors" ? "py-6" : "py-12"
-        } ${dragging ? "border-basil bg-basil/10" : "border-slate"}`}
-      >
-        <p>{dragging ? "Drop the file to check it" : "Drop your guest list here (.xlsx)"}</p>
-        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-          <input
-            id="file"
-            data-testid="file-input"
-            type="file"
-            accept=".xlsx"
-            className="peer sr-only"
-            onChange={(e) => {
-              check([...(e.target.files ?? [])]);
-              e.target.value = ""; // so the same file can be chosen again after fixing it
-            }}
-          />
-          <label
-            htmlFor="file"
-            className={`btn peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text ${
-              state.kind === "ready" ? "btn-secondary" : "btn-primary"
-            }`}
-          >
-            {state.kind === "empty" ? "Choose file" : "Choose another file"}
-          </label>
-          <a href="/BasilBrass_Input_Template.xlsx" download className="inline-flex min-h-11 items-center underline">
-            Download template
-          </a>
-        </div>
-        <p className="text-sm text-slate">
-          Checking a file sends nothing to guests. If it has errors, they may be emailed to the host.
+      <div className={`wrap flex flex-col gap-6 pb-12 ${compact ? "pt-6" : "-mt-12"}`}>
+        <p role="status" className={status ? "flex items-center gap-3 text-lg font-semibold" : "sr-only"}>
+          {state.kind === "checking" && (
+            <span aria-hidden="true" className="size-5 shrink-0 animate-spin rounded-full border-2 border-basil border-t-transparent motion-reduce:animate-none" />
+          )}
+          {status}
         </p>
-      </div>
 
-      {state.kind === "empty" && <RecentEvents />}
+        {state.kind === "errors" && <Errors errors={state.errors} warnings={state.warnings} emailed={state.emailed} />}
+        {state.kind === "ready" && (
+          <Ready
+            preview={state.preview}
+            warnings={state.warnings}
+            previous={state.previous}
+            file={state.file}
+            onRejected={(errors, warnings, emailed) => setState({ kind: "errors", errors, warnings, emailed })}
+            onDone={() => setState({ kind: "empty" })}
+          />
+        )}
+        {state.kind === "failed" && (
+          <button type="button" onClick={() => check([state.file])} className="btn btn-primary self-start">
+            Retry
+          </button>
+        )}
+
+        <div
+          className={`flex flex-col items-center gap-4 rounded-xl border-2 border-dashed px-4 text-center ${
+            compact ? "py-6" : "py-12"
+          } ${dragging ? "border-basil bg-brass-light/40" : "border-brass-text bg-panel"}`}
+        >
+          {!compact && (
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+              strokeLinecap="round" strokeLinejoin="round" className="size-12 text-brass-text">
+              <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+            </svg>
+          )}
+          <div>
+            <p className="font-display text-2xl">{dragging ? "Drop the file to check it" : "Drop your guest list here (.xlsx)"}</p>
+            <p className="mt-1 text-sm text-slate">One event per file, up to 200 guests</p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+            <input
+              id="file"
+              data-testid="file-input"
+              type="file"
+              accept=".xlsx"
+              className="peer sr-only"
+              onChange={(e) => {
+                check([...(e.target.files ?? [])]);
+                e.target.value = ""; // so the same file can be chosen again after fixing it
+              }}
+            />
+            <label
+              htmlFor="file"
+              className={`btn peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-text ${
+                state.kind === "ready" ? "btn-secondary" : "btn-primary"
+              }`}
+            >
+              {state.kind === "empty" ? "Choose file" : "Choose another file"}
+            </label>
+            <a href="/BasilBrass_Input_Template.xlsx" download className="link">Download template</a>
+          </div>
+          <p className="max-w-md text-sm text-slate">
+            Checking a file sends nothing to guests. If it has errors, they may be emailed to the host.
+          </p>
+        </div>
+
+        {state.kind === "empty" && <RecentEvents />}
+      </div>
     </main>
   );
 }
@@ -151,14 +185,15 @@ function RecentEvents() {
   const events = parseRecent(useSyncExternalStore(noUpdates, recentText, () => "[]"));
   if (events.length === 0) return null;
   return (
-    <section aria-labelledby="recent-heading" className="flex flex-col gap-1">
-      <h2 id="recent-heading" className="font-display text-2xl">Recent events</h2>
+    <section aria-labelledby="recent-heading" className="panel flex flex-col gap-2">
+      <h2 id="recent-heading" className="title">Recent events</h2>
       <p className="text-sm text-slate">Only this browser keeps this list.</p>
-      <ul>
+      <ul className="divide-y divide-line">
         {events.map((e) => (
           <li key={e.token}>
-            <Link href={`/e/${e.token}`} className="inline-flex min-h-11 items-center underline wrap-anywhere">
-              {e.eventId} {e.eventName}
+            <Link href={`/e/${e.token}`} className="flex min-h-14 items-center justify-between gap-3 py-2 wrap-anywhere hover:bg-brass-light/25">
+              <span><b>{e.eventName}</b> <span className="text-sm text-slate">{e.eventId}</span></span>
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0 text-brass-text"><path d="M6 3l5 5-5 5" /></svg>
             </Link>
           </li>
         ))}
@@ -185,8 +220,8 @@ function Errors({ errors, warnings, emailed }: { errors: Issue[]; warnings: stri
   const sheets = [...new Set(errors.map((e) => e.sheet ?? "File"))];
   const missingCell = errors.some((e) => e.row !== null && e.message.endsWith("is missing") && !e.message.startsWith("Column"));
   return (
-    <section data-testid="error-list" className="flex flex-col gap-4 rounded-xl border border-brick bg-panel p-4">
-      <p>No emails were sent to guests. Fix these in Excel, save, then choose the file again.</p>
+    <section data-testid="error-list" className="panel flex flex-col gap-4 border-brick">
+      <p className="text-lg font-semibold">No emails were sent to guests. Fix these in Excel, save, then choose the file again.</p>
       {emailed && (
         <div className="wrap-anywhere">
           <p>
@@ -281,16 +316,23 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
     p.hostIsTest && "The host address is a test address, so the host will not be emailed.",
   ].filter((n): n is string => Boolean(n));
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-slate/30 bg-panel p-4">
-      <div>
-        <h2 className="font-display text-2xl wrap-anywhere">{p.eventId} {p.eventName}</h2>
-        <p>
-          {plural(p.guests, "guest")}, {p.vips}{" "}
-          <span className="rounded-md bg-brass px-1.5 font-semibold">VIP</span>, {plural(p.capacity, "seat")}
+    <section className="panel flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="title wrap-anywhere">{p.eventId} {p.eventName}</h2>
+        <p className="text-lg">
+          {plural(p.guests, "guest")} · {p.vips} <span className="vip ml-0">VIP</span> · {plural(p.capacity, "seat")}
         </p>
       </div>
-      <ol className="flex flex-col gap-1 border-l-2 border-basil pl-4">
-        {steps.map((s) => <li key={s}>{s}</li>)}
+      <ol aria-label="What happens next" className="flex flex-col gap-3 border-y border-line py-4 sm:flex-row sm:gap-0">
+        {steps.map((s, i) => (
+          <li key={s} className="flex flex-1 items-center gap-3 sm:flex-col sm:items-start sm:gap-2">
+            <span className="flex items-center gap-2 sm:w-full" aria-hidden="true">
+              <span className={`size-3.5 shrink-0 rounded-full border-2 border-brass-text ${i === 0 || i === steps.length - 1 ? "bg-brass" : ""}`} />
+              {i < steps.length - 1 && <span className="hidden h-px flex-1 bg-brass sm:block" />}
+            </span>
+            <span className="sm:pr-4">{s}</span>
+          </li>
+        ))}
       </ol>
       <p>The list closes {plural(p.windowMinutes, "minute")} after the first invitation.</p>
       {testNotes.map((n) => <p key={n} className="text-slate">{n}</p>)}
@@ -303,7 +345,7 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
       ) : (
         <>
           {sameId && (
-            <fieldset className="flex flex-col gap-2 rounded-lg border border-brass p-3" disabled={sending}>
+            <fieldset className="flex flex-col gap-2 rounded-md border border-brass-text p-4" disabled={sending}>
               <legend className="px-1 font-semibold">{p.eventId} has been used before. What is this upload?</legend>
               {sameId.saidNo.length > 0 && (
                 <p className="wrap-anywhere">Said no, or asked to be left alone: {sameId.saidNo.join(", ")}</p>

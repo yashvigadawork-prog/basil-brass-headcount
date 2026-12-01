@@ -12,17 +12,17 @@ const AT: Record<Exclude<Stage, "stopped">, number> = { sending: 1, collecting: 
 
 export function StageBar({ stage }: { stage: Stage }) {
   if (stage === "stopped") {
-    return <p className="flex items-center gap-2 font-semibold text-brick"><Icon name="cross" />Stopped</p>;
+    return <p className="flex items-center gap-2 font-semibold text-ember"><Icon name="cross" />Stopped</p>;
   }
   return (
-    <ol aria-label="Event stage" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <ol aria-label="Event stage" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
       {STAGES.map((name, i) => {
         const done = i < AT[stage] || stage === "done";
         const current = i === AT[stage] && stage !== "done";
         return (
           <li key={name} aria-current={current ? "step" : undefined}
-            className={`flex items-center gap-1 ${current ? "font-bold" : done ? "text-basil" : "text-slate"}`}>
-            {done ? <Icon name="check" />
+            className={`flex items-center gap-1.5 ${current ? "font-bold text-brass-light" : done ? "text-ivory" : "text-mist"}`}>
+            {done ? <Icon name="check" className="size-4 text-brass" />
               : <span aria-hidden="true" className={`size-2.5 rounded-full border-2 border-current ${current ? "bg-current" : ""}`} />}
             {name}
             {done && <span className="sr-only"> done</span>}
@@ -41,11 +41,11 @@ export function Countdown({ closesAt }: { closesAt: string }) {
     return () => clearInterval(timer);
   }, []);
   const left = Math.max(0, Math.ceil((Date.parse(closesAt) - now) / 1000));
-  if (left === 0) return <p className="text-2xl font-bold">Closing now</p>;
+  if (left === 0) return <p className="text-3xl font-bold text-brass-light">Closing now</p>;
   const [h, m, s] = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60];
   const two = (n: number) => String(n).padStart(2, "0");
   return (
-    <p className={`text-2xl font-bold tabular-nums ${left <= 60 ? "text-brick" : ""}`}>
+    <p className={`text-3xl font-bold tabular-nums sm:text-4xl ${left <= 60 ? "text-ember" : "text-brass-light"}`}>
       Closes in {h ? `${h}:` : ""}{two(m)}:{two(s)}
     </p>
   );
@@ -149,7 +149,7 @@ export function StopButton({ token, refresh }: { token: string; refresh: () => P
           </div>
         </div>
       ) : (
-        <button ref={opener} type="button" className="btn border-brick bg-panel text-brick" onClick={() => setAsking(true)}>
+        <button ref={opener} type="button" className="btn btn-danger" onClick={() => setAsking(true)}>
           Stop event
         </button>
       )}
