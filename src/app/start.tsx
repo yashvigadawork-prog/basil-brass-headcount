@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MAX_BYTES, ONE_FILE, TOO_BIG } from "@/lib/limits";
 import type { Issue } from "@/lib/check-file";
+import type { Emailed } from "@/lib/file-errors";
 import type { Mode, Previous } from "@/lib/runs";
 import type { CheckResponse, Preview } from "./api/check/route";
 import type { UploadResponse } from "./api/upload/route";
@@ -12,7 +13,7 @@ import type { UploadResponse } from "./api/upload/route";
 type State =
   | { kind: "empty" }
   | { kind: "checking"; name: string }
-  | { kind: "errors"; errors: Issue[]; warnings: string[] }
+  | { kind: "errors"; errors: Issue[]; warnings: string[]; emailed?: Emailed }
   | { kind: "ready"; preview: Preview; warnings: string[]; previous: Previous | null; file: File }
   | { kind: "failed"; message: string; file: File };
 
@@ -41,7 +42,7 @@ export function Start() {
       if (response.status >= 500) throw new Error("server");
       next = result.ok
         ? { kind: "ready", preview: result.preview, warnings: result.warnings, previous: result.previous, file }
-        : { kind: "errors", errors: result.errors, warnings: result.warnings ?? [] };
+        : { kind: "errors", errors: result.errors, warnings: result.warnings ?? [], emailed: result.emailed };
     } catch {
       next = {
         kind: "failed",
@@ -85,14 +86,14 @@ export function Start() {
 
       <p role="status" className={status ? "font-semibold" : "sr-only"}>{status}</p>
 
-      {state.kind === "errors" && <Errors errors={state.errors} warnings={state.warnings} />}
+      {state.kind === "errors" && <Errors errors={state.errors} warnings={state.warnings} emailed={state.emailed} />}
       {state.kind === "ready" && (
         <Ready
           preview={state.preview}
           warnings={state.warnings}
           previous={state.previous}
           file={state.file}
-          onRejected={(errors, warnings) => setState({ kind: "errors", errors, warnings })}
+          onRejected={(errors, warnings, emailed) => setState({ kind: "errors", errors, warnings, emailed })}
           onDone={() => setState({ kind: "empty" })}
         />
       )}
@@ -132,7 +133,9 @@ export function Start() {
             Download template
           </a>
         </div>
-        <p className="text-sm text-slate">Checking a file sends nothing to guests.</p>
+        <p className="text-sm text-slate">
+          Checking a file sends nothing to guests. If it has errors, they may be emailed to the host.
+        </p>
       </div>
     </main>
   );
@@ -152,12 +155,28 @@ function Warnings({ warnings }: { warnings: string[] }) {
   );
 }
 
-function Errors({ errors, warnings }: { errors: Issue[]; warnings: string[] }) {
+function Errors({ errors, warnings, emailed }: { errors: Issue[]; warnings: string[]; emailed?: Emailed }) {
   const sheets = [...new Set(errors.map((e) => e.sheet ?? "File"))];
   const missingCell = errors.some((e) => e.row !== null && e.message.endsWith("is missing") && !e.message.startsWith("Column"));
   return (
     <section data-testid="error-list" className="flex flex-col gap-4 rounded-xl border border-brick bg-panel p-4">
-      <p>No emails were sent. Fix these in Excel, save, then choose the file again.</p>
+      <p>No emails were sent to guests. Fix these in Excel, save, then choose the file again.</p>
+      {emailed && (
+        <div className="wrap-anywhere">
+          <p>
+            {emailed.status === "sent" && `We also emailed these errors to ${emailed.to}.`}
+            {emailed.status === "recorded" && `Test address: the email to ${emailed.to} was recorded, not emailed.`}
+            {emailed.status === "not-sent" && `We could not email these errors to ${emailed.to}. Use the list below.`}
+          </p>
+          {emailed.status === "recorded" && (
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center underline">Read the recorded email</summary>
+              <p className="font-semibold">{emailed.subject}</p>
+              <p className="whitespace-pre-wrap">{emailed.body}</p>
+            </details>
+          )}
+        </div>
+      )}
       {sheets.map((sheet) => (
         <div key={sheet}>
           <h2 className="font-display text-xl">{sheet === "File" ? "File" : `${sheet} sheet`}</h2>
@@ -189,7 +208,7 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
   warnings: string[];
   previous: Previous | null;
   file: File;
-  onRejected: (errors: Issue[], warnings: string[]) => void;
+  onRejected: (errors: Issue[], warnings: string[], emailed?: Emailed) => void;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -215,7 +234,7 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
         onDone(); // so Back shows an empty start page, not a locked button
         return;
       }
-      if (response.status === 422 || response.status === 400) return onRejected(result.errors, result.warnings ?? []);
+      if (response.status === 422 || response.status === 400) return onRejected(result.errors, result.warnings ?? [], result.emailed);
       setProblem(result.errors[0].message);
     } catch {
       setProblem(navigator.onLine
@@ -296,7 +315,9 @@ function Ready({ preview: p, warnings, previous, file, onRejected, onDone }: {
               {sending ? "Creating the event…" : "Send invitations"}
             </button>
             <p id="send-note" className="text-sm text-slate">
-              For now this creates the event only. No emails are sent yet.
+              {p.testGuests === p.guests
+                ? "All guest addresses are test addresses, so no guest is really emailed."
+                : `Sends real email now. Guests with real addresses: ${p.guests - p.testGuests}.`}
             </p>
           </div>
         </>

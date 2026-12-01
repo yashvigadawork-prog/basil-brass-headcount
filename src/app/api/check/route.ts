@@ -1,5 +1,6 @@
 import { isTestAddress } from "@/lib/check-file";
 import { db } from "@/lib/db";
+import { DAILY_CAP, sentToday } from "@/lib/outbox";
 import { findPrevious, fingerprint, type Previous } from "@/lib/runs";
 import { failure, readUpload, wrongMethod, type Failure } from "@/lib/upload-request";
 
@@ -26,6 +27,12 @@ export async function POST(request: Request) {
         })
       : null;
 
+    const testGuests = guests.filter((g) => isTestAddress(g.email)).length;
+    const used = sql ? await sentToday(sql).catch(() => 0) : 0;
+    if (used + guests.length - testGuests > DAILY_CAP) { // W12
+      warnings.push(`This list could pass the daily limit of ${DAILY_CAP} emails. ${used} were sent in the last 24 hours, so some invitations may wait.`);
+    }
+
     return Response.json({
       ok: true,
       warnings,
@@ -39,7 +46,7 @@ export async function POST(request: Request) {
         // At most 2 reminders, and none at or after close.
         reminderMinutes: [1, 2].map((n) => n * event.reminderGap).filter((m) => m < event.window),
         windowMinutes: event.window,
-        testGuests: guests.filter((g) => isTestAddress(g.email)).length,
+        testGuests,
         hostIsTest: isTestAddress(event.hostEmail),
       },
     } satisfies CheckResponse);

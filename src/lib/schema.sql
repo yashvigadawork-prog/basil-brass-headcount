@@ -43,3 +43,69 @@ CREATE TABLE IF NOT EXISTS upload_log (
 );
 
 CREATE INDEX IF NOT EXISTS upload_log_recent ON upload_log (visitor, at);
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS bounced boolean NOT NULL DEFAULT false;
+
+-- One row per email, saved before it is sent. dedupe is the unique key (run, guest, type), or the file for a file-error email.
+CREATE TABLE IF NOT EXISTS outbox (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  run_id bigint REFERENCES runs (id) ON DELETE CASCADE,
+  file_row int NOT NULL DEFAULT 0,
+  kind text NOT NULL,
+  dedupe text NOT NULL UNIQUE,
+  to_address text NOT NULL,
+  subject text,
+  body text,
+  message_id text NOT NULL UNIQUE,
+  status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'sending', 'sent', 'recorded', 'failed')),
+  attempts int NOT NULL DEFAULT 0,
+  problem text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  claimed_at timestamptz,
+  sent_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox (run_id, status);
+
+CREATE INDEX IF NOT EXISTS outbox_by_sent ON outbox (sent_at) WHERE status = 'sent';
+
+-- Incoming mail. Mail that is not about an event keeps its ID only, so it is not read twice.
+CREATE TABLE IF NOT EXISTS messages (
+  message_id text PRIMARY KEY,
+  run_id bigint REFERENCES runs (id) ON DELETE CASCADE,
+  file_row int,
+  kind text NOT NULL CHECK (kind IN ('reply', 'auto', 'bounce', 'notice', 'unmatched')),
+  from_address text,
+  subject text,
+  body text,
+  note text,
+  received_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS messages_by_run ON messages (run_id);
+
+CREATE TABLE IF NOT EXISTS locks (
+  name text PRIMARY KEY,
+  held_until timestamptz NOT NULL
+);
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS extra_confirmed int NOT NULL DEFAULT 0;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS extra_unconfirmed boolean NOT NULL DEFAULT false;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS large_pending int;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS dietary jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS first_yes_at timestamptz;
+
+ALTER TABLE guests ADD COLUMN IF NOT EXISTS host_note text;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS added_by_host boolean NOT NULL DEFAULT false;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS ai jsonb;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS read_at timestamptz;
+
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS outcome text;

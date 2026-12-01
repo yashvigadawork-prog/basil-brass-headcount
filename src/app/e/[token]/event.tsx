@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import type { RunView } from "@/lib/runs";
+import type { RunView, SentEmail } from "@/lib/runs";
 import type { RunResponse } from "@/app/api/runs/[token]/route";
+import type { CheckNowResponse } from "@/app/api/runs/[token]/check/route";
+import type { ReplyResponse } from "@/app/api/runs/[token]/reply/route";
+import { formatTime } from "@/lib/emails";
 import { NotFoundMessage } from "@/app/not-found-message";
 
 type State =
   | { kind: "loading" }
-  | { kind: "ready"; run: RunView }
+  | { kind: "ready"; run: RunView; stale?: boolean }
   | { kind: "missing" }
   | { kind: "failed"; message: string };
 
@@ -31,10 +34,23 @@ async function load(token: string): Promise<State> {
 
 export function EventView({ token }: { token: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const refresh = useCallback(() => load(token).then(setState), [token]);
+  const refresh = useCallback(
+    () => load(token).then((next) => setState((before) =>
+      // W13: a failed refresh keeps the last data on screen.
+      next.kind === "failed" && before.kind === "ready" ? { ...before, stale: true } : next)),
+    [token],
+  );
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Follow the invitations as they go out.
+  const sending = state.kind === "ready" && state.run.stage === "sending";
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(refresh, 3000);
+    return () => clearInterval(timer);
+  }, [sending, refresh]);
 
   if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing") return <NotFoundMessage />;
@@ -51,18 +67,163 @@ export function EventView({ token }: { token: string }) {
       </main>
     );
   }
-  return <Run run={state.run} />;
+  return <Run run={state.run} stale={state.stale ?? false} token={token} refresh={refresh} />;
 }
 
-const STAGE: Record<RunView["stage"], string> = {
-  sending: "Event created. No emails have been sent: sending is not built yet.",
-  collecting: "Collecting replies",
-  closing: "Closing",
-  done: "Done",
-  stopped: "Stopped. No more emails will be sent for this run.",
-};
+const time = (iso: string) => formatTime(new Date(iso));
+const invited = (s: SentEmail) => s.status === "sent" || s.status === "recorded";
 
-function Run({ run }: { run: RunView }) {
+function statusLine(run: RunView) {
+  const toInvite = run.guests.filter((g) => !g.heldBack);
+  const done = toInvite.filter((g) => g.sent.some(invited)).length;
+  if (run.stage === "sending") return `Sending invitations: ${done} of ${toInvite.length} sent`;
+  if (run.stage === "stopped") return "Stopped. No more emails will be sent for this run.";
+  if (run.stage === "closing") return "Closing";
+  if (run.stage === "done") return "Done";
+  const failed = toInvite.length - done;
+  return `Invitations sent: ${done} of ${toInvite.length}${failed ? `. Could not send: ${failed}` : ""}. Collecting replies.`;
+}
+
+function guestStatus(g: RunView["guests"][number]): [icon: string, text: string] {
+  if (g.received.some((m) => m.pending)) return ["…", "Reply is being read. Use Check for replies if it stays here"];
+  const extra = g.unconfirmed ? ". An extra guest is not confirmed" : "";
+  const stop = g.optedOut ? ". Asked us to stop emailing" : "";
+  // Seats are given when the list closes, so this is not yet a seat.
+  if (g.answer === "yes") return ["✓", `Said yes: ${g.extras + 1} ${g.extras ? "people" : "person"}${extra}${stop}`];
+  if (g.answer === "no") return ["✕", `Not coming${stop}`];
+  if (g.answer === "unclear") return ["?", "Unclear answer"];
+  if (g.heldBack) return ["✕", "Not coming: said no earlier, will not be emailed"];
+  if (g.bounced) return ["✕", "Could not deliver: the address bounced"];
+  const invitation = g.sent[0];
+  if (!invitation) return ["✕", "No invitation saved for this guest"];
+  if (invitation.status === "failed") return ["✕", "Could not send the invitation"];
+  if (!invited(invitation)) return ["…", "Invitation waiting to be sent"];
+  return ["…", invitation.status === "recorded"
+    ? `Waiting for an answer. Invitation recorded ${time(invitation.at!)}`
+    : `Waiting for an answer. Invitation sent ${time(invitation.at!)}`];
+}
+
+function Timeline({ guest: g }: { guest: RunView["guests"][number] }) {
+  const entries = [
+    ...g.sent.filter((s) => s.body).map((s) => ({
+      at: s.at,
+      title: `${s.status === "sent" ? "Sent" : s.status === "recorded" ? "Recorded, not emailed" : "Not sent yet"}: ${s.subject}`,
+      text: s.body!, note: null as string | null,
+    })),
+    ...g.received.map((m) => ({
+      at: m.at as string | null,
+      title: m.addedByHost ? "Reply added by host"
+        : `${{ reply: "Reply", auto: "Automatic message", bounce: "Delivery failure", notice: "Automatic notice" }[m.kind]} from ${m.from}`,
+      text: m.text || "(no text)",
+      note: [m.note, m.outcome && `How it was read: ${m.outcome}`].filter(Boolean).join("\n") || null,
+    })),
+  ].sort((a, b) => (a.at ?? "9").localeCompare(b.at ?? "9"));
+  if (entries.length === 0) return null;
+  return (
+    <details>
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm underline">
+        Emails and replies ({entries.length}) for {g.id}
+      </summary>
+      <ol className="flex flex-col gap-3 border-l-2 border-basil pl-3">
+        {entries.map((e, i) => (
+          <li key={i} className="text-sm">
+            <p className="font-semibold">{e.title}</p>
+            {e.at && <p className="text-slate">{time(e.at)}</p>}
+            {e.note && <p className="whitespace-pre-line text-slate">{e.note}</p>}
+            <p className="mt-1 whitespace-pre-wrap">{e.text}</p>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function AddReply({ token, guest, refresh }: { token: string; guest: string; refresh: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!text.trim()) return setMessage("Type what the guest said."); // W9
+    setSaving(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(token)}/reply`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guest, text }),
+      });
+      const result = (await response.json()) as ReplyResponse;
+      if (result.ok) {
+        setText("");
+        setOpen(false);
+        setMessage("Reply added.");
+        await refresh();
+        setTimeout(refresh, 4000); // by then any email that follows has gone out
+      } else setMessage(result.errors[0].message);
+    } catch {
+      setMessage("The reply could not be added. Check your connection and try again.");
+    }
+    setSaving(false);
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className="inline-flex min-h-11 items-center text-sm underline" aria-expanded={open}
+        onClick={() => { setOpen(!open); setMessage(""); }}>
+        {open ? "Cancel" : "Add a reply"} for {guest}
+      </button>
+      {open && (
+        <form onSubmit={save} className="flex w-full flex-col items-start gap-2">
+          <label htmlFor={`reply-${guest}`} className="text-sm">What did {guest} say?</label>
+          <textarea id={`reply-${guest}`} rows={3} maxLength={4000} value={text}
+            onChange={(e) => setText(e.target.value)} className="w-full rounded-lg border border-slate/50 bg-panel p-2" />
+          <p className="text-sm text-slate">
+            It is read like an email reply, and the guest may get an email back. Test addresses are not emailed.
+          </p>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Reading…" : "Save reply"}</button>
+        </form>
+      )}
+      <p role="status" className="text-sm">{message}</p>
+    </div>
+  );
+}
+
+function CheckButton({ token, refresh }: { token: string; refresh: () => Promise<void> }) {
+  const [checking, setChecking] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function check() {
+    setChecking(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(token)}/check`, { method: "POST" });
+      const result = (await response.json()) as CheckNowResponse;
+      if (!result.ok) setMessage(result.errors[0].message);
+      else if (result.busy) setMessage("A check is running or just ran. Try again in a few seconds.");
+      else if (result.mailboxFailed) setMessage("The mailbox could not be read. Try again.");
+      else if (result.waiting) setMessage(`Replies still being read: ${result.waiting}. Try again shortly.`);
+      else setMessage(result.replies ? `New replies: ${result.replies}` : "No new replies.");
+      await refresh();
+    } catch {
+      setMessage("The check did not finish. Check your connection and try again.");
+    }
+    setChecking(false);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="btn btn-primary" onClick={check} disabled={checking}>
+        {checking ? "Checking…" : "Check for replies"}
+      </button>
+      <p role="status">{message}</p>
+    </div>
+  );
+}
+
+function Run({ run, stale, token, refresh }: {
+  run: RunView; stale: boolean; token: string; refresh: () => Promise<void>;
+}) {
   const vips = run.guests.filter((g) => g.vip).length;
   return (
     <main className={SHELL}>
@@ -77,33 +238,47 @@ function Run({ run }: { run: RunView }) {
         </p>
       </header>
 
-      <section className="flex flex-col gap-2 rounded-xl border border-slate/30 bg-panel p-4">
-        <p data-testid="run-status" className="font-semibold">{STAGE[run.stage]}</p>
+      <section className="flex flex-col gap-3 rounded-xl border border-slate/30 bg-panel p-4">
+        <p role="status" data-testid="run-status" className="font-semibold">{statusLine(run)}</p>
+        {stale && <p role="status">Reconnecting. This may be out of date.</p>}
+        {run.closesAt && run.stage === "collecting" && (
+          <p>Reply time in the invitation: {time(run.closesAt)}. Closing the list is not built yet.</p>
+        )}
+        {run.emailProblem && (
+          <p role="alert" className="rounded-lg border border-brick px-3 py-2">
+            <span className="font-semibold text-brick">Email is waiting. </span>
+            {run.emailProblem} Use Check for replies to try again.
+          </p>
+        )}
         {run.replacedBy && (
           <Link href={`/e/${run.replacedBy}`} className="inline-flex min-h-11 items-center self-start underline">
             A corrected list replaced this run. Open it
           </Link>
         )}
+        {run.stage !== "stopped" && run.stage !== "done" && <CheckButton token={token} refresh={refresh} />}
         <p className="text-sm text-slate">Keep this page’s link. It is the way back to this event.</p>
       </section>
 
       <section aria-labelledby="guests-heading" className="rounded-xl border border-slate/30 bg-panel p-4">
         <h2 id="guests-heading" className="font-display text-2xl">Guests</h2>
         <ul className="mt-2 divide-y divide-slate/20">
-          {run.guests.map((g) => (
-            <li key={g.id} data-testid="guest-row" className="flex flex-col gap-1 py-3 wrap-anywhere">
-              <p>
-                <b>{g.id}</b> {g.name}{" "}
-                {g.vip && <span className="rounded-md bg-brass px-1.5 font-semibold">VIP</span>}
-              </p>
-              <p className="text-sm text-slate">{g.email}</p>
-              <p className="text-sm">
-                <span aria-hidden="true">{g.heldBack ? "✕ " : "… "}</span>
-                {g.heldBack ? "Not coming: said no earlier, will not be emailed" : "Waiting for an answer"}
-              </p>
-              {g.testAddress && <p className="text-sm text-slate">Test address: will be recorded, not emailed</p>}
-            </li>
-          ))}
+          {run.guests.map((g) => {
+            const [icon, text] = guestStatus(g);
+            return (
+              <li key={g.id} data-testid="guest-row" className="flex flex-col gap-1 py-3 wrap-anywhere">
+                <p>
+                  <b>{g.id}</b> {g.name}{" "}
+                  {g.vip && <span className="rounded-md bg-brass px-1.5 font-semibold">VIP</span>}
+                </p>
+                <p className="text-sm text-slate">{g.email}</p>
+                <p className="text-sm"><span aria-hidden="true">{icon} </span>{text}</p>
+                {g.testAddress && <p className="text-sm text-slate">Test address: recorded, not emailed</p>}
+                {g.hostNote && <p className="text-sm">From their reply: {g.hostNote}</p>}
+                <Timeline guest={g} />
+                {run.canAddReply && <AddReply token={token} guest={g.id} refresh={refresh} />}
+              </li>
+            );
+          })}
         </ul>
       </section>
     </main>

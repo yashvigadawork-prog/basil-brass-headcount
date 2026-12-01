@@ -120,3 +120,15 @@ test("all errors are reported at once, with sheet, row and column", async () => 
   assert.deepEqual(result.errors.map((e) => `${e.sheet} ${e.row} ${e.column}`),
     ["Guests 2 name", "Guests 2 email", "Guests 2 vip", "Event 2 venue_capacity"]);
 });
+
+test("the host can be emailed only when the event ID and host address are both usable (E8)", async () => {
+  const hostOf = async (bytes: Buffer) => {
+    const result = await run(bytes);
+    assert.equal(result.ok, false);
+    return result.ok ? undefined : result.host;
+  };
+  assert.deepEqual(await hostOf(book([guestWith(2, "")])), { eventId: "EV-01", email: "host@company.in" });
+  assert.equal(await hostOf(book([GUEST], [eventWith(3, "not an address")])), undefined);
+  assert.equal(await hostOf(book([GUEST], [eventWith(0, "[EV]")])), undefined);
+  assert.equal(await hostOf(book([GUEST], [eventWith(0, "")])), undefined);
+});

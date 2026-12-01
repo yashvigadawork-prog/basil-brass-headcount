@@ -15,7 +15,11 @@ export type EventDetails = {
 };
 export type CheckResult =
   | { ok: true; warnings: string[]; event: EventDetails; guests: Guest[] }
-  | { ok: false; warnings: string[]; errors: Issue[]; wrongType?: true };
+  | {
+      ok: false; warnings: string[]; errors: Issue[]; wrongType?: true;
+      /** Set when both are valid, so the host can be emailed the errors (E8). */
+      host?: { eventId: string; email: string };
+    };
 
 type Cells = unknown[][];
 type Row = { row: number; get: (column: string) => string };
@@ -150,6 +154,7 @@ export async function checkFile(fileName: string, bytes: Buffer, sendingAddress?
   }
 
   let event: EventDetails | undefined;
+  let host: { eventId: string; email: string } | undefined;
   if (eventSheet) {
     const { rows, has } = table("Event", eventSheet.data, EVENT_COLUMNS, errors, warnings);
     if (rows.length !== 1) { // F20
@@ -171,8 +176,11 @@ export async function checkFile(fileName: string, bytes: Buffer, sendingAddress?
       else if (WEB_LINK.test(name)) bad("event_name", "Event name cannot contain a web link");
 
       const hostEmail = get("host_email"); // F25
+      const hostOk = hostEmail.length <= 254 && EMAIL.test(hostEmail);
       if (!hostEmail) bad("host_email", "Host email is missing");
-      else if (hostEmail.length > 254 || !EMAIL.test(hostEmail)) bad("host_email", "Enter one email address for the host");
+      else if (!hostOk) bad("host_email", "Enter one email address for the host");
+      // F21: no host email without a usable event ID, because the subject needs it.
+      if (hostOk && id && id.length <= 20 && !/[[\]\r\n]/.test(id)) host = { eventId: id, email: hostEmail };
 
       const number = (column: string, label: string, max?: number) => {
         const n = wholeNumber(get(column), 1, max);
@@ -198,5 +206,5 @@ export async function checkFile(fileName: string, bytes: Buffer, sendingAddress?
     }
   }
 
-  return errors.length || !event ? { ok: false, warnings, errors } : { ok: true, warnings, event, guests };
+  return errors.length || !event ? { ok: false, warnings, errors, host } : { ok: true, warnings, event, guests };
 }

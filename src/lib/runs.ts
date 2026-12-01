@@ -1,5 +1,5 @@
 // Creating and reading event runs. Section 3.7 and W4, W11, W17 of the build spec.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isTestAddress, type EventDetails, type Guest } from "./check-file.ts";
 import type { Sql } from "./db.ts";
 
@@ -11,10 +11,26 @@ export type Previous =
   | { kind: "same-id"; preselect: Mode; active: boolean; saidNo: string[] };
 
 export type Stage = "sending" | "collecting" | "closing" | "done" | "stopped";
+export type SendStatus = "queued" | "sending" | "sent" | "recorded" | "failed";
+export type SentEmail = { subject: string | null; body: string | null; status: SendStatus; at: string | null };
+export type Received = {
+  kind: "reply" | "auto" | "bounce" | "notice"; at: string; from: string | null; text: string; note: string | null;
+  addedByHost: boolean;
+  /** How it was read. null while a reply is still waiting to be read. */
+  outcome: string | null; pending: boolean;
+};
 export type RunView = {
   eventId: string; eventName: string; capacity: number; windowMinutes: number;
   stage: Stage; startedAt: string | null; closesAt: string | null; replacedBy: string | null;
-  guests: { id: string; name: string; email: string; vip: boolean; heldBack: boolean; testAddress: boolean }[];
+  /** Why something is still waiting to be sent, if anything is. */
+  emailProblem: string | null;
+  /** W9: false once the list has closed or stopped. */
+  canAddReply: boolean;
+  guests: {
+    id: string; name: string; email: string; vip: boolean; heldBack: boolean; testAddress: boolean;
+    bounced: boolean; answer: "yes" | "no" | "unclear" | null; optedOut: boolean; extras: number;
+    unconfirmed: boolean; hostNote: string | null; sent: SentEmail[]; received: Received[];
+  }[];
 };
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -60,6 +76,7 @@ export async function createRun(
   const rows = JSON.stringify(guests.map((g) => ({
     file_row: g.row, guest_id: g.id, name: g.name, email: g.email, vip: g.vip,
     reply_token: randomBytes(8).toString("hex"),
+    message_id: `<${randomUUID()}@basil-brass.mail>`,
   })));
   // One statement, so it all happens or none of it does. The old run stops only if the new one was inserted.
   const created = await sql`
@@ -82,6 +99,15 @@ export async function createRun(
             AND (o.answer = 'no' OR o.opted_out OR o.held_back))
       FROM created, jsonb_to_recordset(${rows}::jsonb)
         AS n (file_row int, guest_id text, name text, email text, vip boolean, reply_token text)
+      RETURNING run_id, file_row, email, held_back
+    ), queued AS (
+      -- The invitations are saved with the run. Nothing is ever sent without a saved row.
+      INSERT INTO outbox (run_id, file_row, kind, dedupe, to_address, message_id)
+      SELECT l.run_id, l.file_row, 'E1', l.run_id || ':' || l.file_row || ':E1', l.email, m.message_id
+      FROM listed l
+      JOIN jsonb_to_recordset(${rows}::jsonb) AS m (file_row int, message_id text) USING (file_row)
+      WHERE NOT l.held_back
+      ORDER BY l.file_row
     )
     SELECT id FROM created`;
   if (created.length) return { token, existing: false };
@@ -91,32 +117,59 @@ export async function createRun(
   return { token: other, existing: true };
 }
 
+export async function findRunId(sql: Sql, token: string) {
+  const [run] = await sql`SELECT id FROM runs WHERE token = ${token}`;
+  return run ? (run.id as string) : null;
+}
+
 export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
   const [run] = await sql`
     SELECT r.*, next.token AS replaced_by_token
     FROM runs r LEFT JOIN runs next ON next.id = r.replaced_by
     WHERE r.token = ${token}`;
   if (!run) return null;
-  const guests = await sql`
-    SELECT guest_id, name, email, vip, held_back FROM guests WHERE run_id = ${run.id} ORDER BY file_row`;
+  const [guests, sent, received] = await Promise.all([
+    sql`
+      SELECT file_row, guest_id, name, email, vip, held_back, bounced, answer, opted_out, extra_confirmed,
+        extra_unconfirmed, host_note
+      FROM guests WHERE run_id = ${run.id} ORDER BY file_row`,
+    sql`
+      SELECT file_row, subject, body, status, sent_at, problem FROM outbox WHERE run_id = ${run.id} ORDER BY id`,
+    sql`
+      SELECT file_row, kind, received_at, from_address, body, note, added_by_host, outcome, read_at FROM messages
+      WHERE run_id = ${run.id} ORDER BY received_at`,
+  ]);
   const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
   return {
     eventId: run.event_id, eventName: run.event_name, capacity: run.capacity, windowMinutes: run.window_minutes,
     stage: run.stage, startedAt: iso(run.started_at), closesAt: iso(run.closes_at), replacedBy: run.replaced_by_token,
+    emailProblem: sent.find((s) => (s.status === "queued" || s.status === "sending") && s.problem)?.problem ?? null,
+    canAddReply: (run.stage === "sending" || run.stage === "collecting") &&
+      (!run.closes_at || new Date(run.closes_at) > new Date()),
     guests: guests.map((g) => ({
       id: g.guest_id, name: g.name, email: g.email, vip: g.vip, heldBack: g.held_back,
-      testAddress: isTestAddress(g.email),
+      testAddress: isTestAddress(g.email), bounced: g.bounced,
+      answer: g.answer, optedOut: g.opted_out, extras: g.extra_confirmed, unconfirmed: g.extra_unconfirmed,
+      hostNote: g.host_note || null,
+      sent: sent.filter((s) => s.file_row === g.file_row)
+        .map((s) => ({ subject: s.subject, body: s.body, status: s.status, at: iso(s.sent_at) })),
+      received: received.filter((m) => m.file_row === g.file_row).map((m) => ({
+        kind: m.kind, at: iso(m.received_at)!, from: m.from_address, text: m.body, note: m.note,
+        addedByHost: m.added_by_host, outcome: m.outcome, pending: m.kind === "reply" && !m.read_at,
+      })),
     })),
   };
 }
 
 /** W11. Records the attempt when allowed. Otherwise says how many minutes to wait. */
-export async function takeUploadSlot(sql: Sql, address: string): Promise<{ ok: true } | { ok: false; retryMinutes: number }> {
+export async function takeUploadSlot(
+  sql: Sql, address: string, limit = UPLOADS_PER_HOUR,
+): Promise<{ ok: true } | { ok: false; retryMinutes: number }> {
   const visitor = sha256(address); // the raw network address is not stored
   const taken = await sql`
     INSERT INTO upload_log (visitor)
     SELECT ${visitor}
-    WHERE (SELECT count(*) FROM upload_log WHERE visitor = ${visitor} AND at > now() - interval '1 hour') < ${UPLOADS_PER_HOUR}
+    WHERE (SELECT count(*) FROM upload_log WHERE visitor = ${visitor} AND at > now() - interval '1 hour') < ${limit}
     RETURNING 1`;
   if (taken.length) return { ok: true };
   const [oldest] = await sql`

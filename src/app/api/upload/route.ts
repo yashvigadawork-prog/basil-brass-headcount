@@ -1,8 +1,14 @@
+import { after } from "next/server";
+import { aiKey } from "@/lib/ai";
 import { db } from "@/lib/db";
-import { createRun, fingerprint, takeUploadSlot, UPLOADS_PER_HOUR } from "@/lib/runs";
-import { failure, readUpload, wrongMethod, type Failure } from "@/lib/upload-request";
+import { gmailCredentials, gmailMailer } from "@/lib/gmail";
+import { sendQueue } from "@/lib/outbox";
+import { createRun, findRunId, fingerprint, takeUploadSlot, UPLOADS_PER_HOUR } from "@/lib/runs";
+import { failure, readUpload, visitorAddress, wrongMethod, type Failure } from "@/lib/upload-request";
 
 export type UploadResponse = { ok: true; token: string; url: string; existing: boolean } | Failure;
+
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   try {
@@ -17,15 +23,30 @@ export async function POST(request: Request) {
     const sql = db();
     if (!sql) return failure(503, "Setup is incomplete: the database is not connected. See /api/health.");
 
-    // Vercel sets this header itself, so a visitor cannot fake it there.
-    const address = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-    const slot = await takeUploadSlot(sql, address);
+    const credentials = gmailCredentials();
+    if (!credentials) return failure(503, "Setup is incomplete: email is not connected. See /api/health."); // C1
+    if (!aiKey()) return failure(503, "Setup is incomplete: the AI key is missing. See /api/health.");
+
+    const slot = await takeUploadSlot(sql, visitorAddress(request));
     if (!slot.ok) {
       return failure(429, `Upload limit reached (${UPLOADS_PER_HOUR} an hour). Try again in ${slot.retryMinutes} min.`);
     }
 
     const { event, guests } = upload.result;
     const run = await createRun(sql, { event, guests, print: fingerprint(upload.bytes), mode });
+    // W5: invitations go out after the answer, so closing the page does not stop them.
+    if (!run.existing) {
+      after(async () => {
+        const mailer = gmailMailer(credentials);
+        try {
+          await sendQueue(sql, mailer, (await findRunId(sql, run.token))!);
+        } catch (error) {
+          console.error("sending invitations failed", error);
+        } finally {
+          mailer.close();
+        }
+      });
+    }
     return Response.json({ ok: true, ...run, url: `/e/${run.token}` } satisfies UploadResponse,
       { status: run.existing ? 200 : 201 });
   } catch (error) {
