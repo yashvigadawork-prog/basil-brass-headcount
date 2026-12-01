@@ -18,6 +18,7 @@ import { sendQueue } from "../../src/lib/outbox.ts";
 import type { Reading } from "../../src/lib/reading.ts";
 import { readPending } from "../../src/lib/read-pending.ts";
 import { createRun, findRunId, getRun } from "../../src/lib/runs.ts";
+import { stopRun } from "../../src/lib/stop.ts";
 
 const sql: Sql = neon(process.env.DATABASE_URL!);
 const tag = `c-${randomBytes(4).toString("hex")}`;
@@ -188,4 +189,18 @@ test("the host replying to an escalation is not read as the VIP's reply (M1)", a
   await readReplies(sql, { fetchNew: async (_since, wanted) => (wanted(mail) ? (opened++, [mail]) : []) }, "events@gmail.com");
   assert.equal(opened, 0);
   assert.ok(live.id);
+});
+
+test("a stopped event sends nothing more and cannot be stopped twice (W10)", async () => {
+  const gmail = pretend();
+  const run = await start("stop", { event, guests: [guest(1)] }, gmail);
+  await addReply(sql, run.id, "G001", "yes");
+  await readPending(sql, reader, { runIds: [run.id], lock: `${tag}-stop-read` }); // a thank-you is now waiting
+  assert.equal(await stopRun(sql, run.id), true);
+  assert.equal(await stopRun(sql, run.id), false);
+  await sendQueue(sql, gmail.mailer, run.id);
+  await run.tick(30);
+  const view = await run.view();
+  assert.deepEqual([view.stage, view.unsent, view.report, view.canAddReply], ["stopped", false, null, false]);
+  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner"]);
 });

@@ -53,8 +53,8 @@ export type Party = {
 
 export type ClosingEmail = { fileRow: number; kind: "E5" | "E6" | "E7" | "E9" | "E10"; to: "host" | "guest"; email: Email };
 
-/** Q: dietary needs of people attending, highest count first, then A to Z. */
-function foodTotals(attending: { party: Party; seats: number }[]) {
+/** Dietary needs of people attending, highest count first, then A to Z. */
+export function foodTotals(attending: { party: { dietary: Dietary[] }; seats: number }[]) {
   const totals = new Map<string, { label: string; people: number }>();
   for (const { party, seats } of attending) {
     const own = new Map<string, number>();

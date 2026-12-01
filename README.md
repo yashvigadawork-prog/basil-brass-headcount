@@ -2,7 +2,7 @@
 
 Upload one event's guest list and get a headcount and dietary summary from guests' email replies.
 
-Status: build step 6 of 9. The app checks a guest list, emails each guest through Gmail, reads their replies with Gemini, sends up to two reminders, closes the list on time, gives out seats and emails the host the final headcount. The final look of the event screen is still to come.
+Status: build step 7 of 9. The app checks a guest list, emails each guest through Gmail, reads their replies with Gemini, sends up to two reminders, closes the list on time, gives out seats and emails the host the final headcount. The event screen shows the room filling seat by seat.
 
 **This sends real email** to every real address in an uploaded list. Addresses on `example.com`, `.test` and `.invalid` are recorded on screen and not emailed.
 
@@ -13,6 +13,7 @@ Status: build step 6 of 9. The app checks a guest list, emails each guest throug
 | `GET /api/runs/{token}` | The event and its guests |
 | `POST /api/runs/{token}/check` | Sends anything still waiting, reads new replies from Inbox and Spam, and sends what follows |
 | `POST /api/runs/{token}/reply` (JSON `guest`, `text`) | Adds a reply by hand, for testing or a phone call. Same path as an email |
+| `POST /api/runs/{token}/stop` | Stops an event for good. Emails still waiting are removed |
 | `GET /api/tick` (header `Authorization: Bearer CRON_SECRET`) | The timer. Answers at once, then checks every event |
 | `GET /api/health` | Whether the database, Gmail sign-in and AI model work. No secrets |
 

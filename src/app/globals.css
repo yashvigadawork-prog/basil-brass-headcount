@@ -42,3 +42,37 @@
     @apply cursor-not-allowed border-slate bg-slate text-white;
   }
 }
+
+@layer base {
+  ::selection {
+    background: var(--color-brass);
+    color: var(--color-text);
+  }
+  input, textarea {
+    caret-color: var(--color-basil);
+  }
+}
+
+/* The one planned motion (5.5): a seat springs in when it fills. Colour transitions only run on a change. */
+@layer components {
+  .seat {
+    @apply flex size-7 items-center justify-center rounded-full border-2 text-sm font-bold;
+    transition: background-color 0.35s ease-out, border-color 0.35s ease-out,
+      transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .seat-vip {
+    @apply border-text bg-brass text-text;
+  }
+  .seat-guest {
+    @apply border-basil bg-basil text-white;
+  }
+  .seat-empty {
+    @apply border-dashed border-slate bg-panel;
+    transform: scale(0.88);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .seat {
+      transition: none;
+    }
+  }
+}

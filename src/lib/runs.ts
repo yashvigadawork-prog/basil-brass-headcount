@@ -31,12 +31,17 @@ export type RunView = {
   report: { text: string; incomplete: boolean; closedAt: string } | null;
   /** The report, escalations and check notices, with their full text (F18). */
   hostEmails: (SentEmail & { kind: "E6" | "E7" | "E9"; to: string })[];
+  /** Another run with the same event ID is still going. Its link is not given out. */
+  otherRunActive: boolean;
   /** W9: false once the list has closed or stopped. */
   canAddReply: boolean;
   guests: {
     id: string; name: string; email: string; vip: boolean; heldBack: boolean; testAddress: boolean;
     bounced: boolean; answer: "yes" | "no" | "unclear" | null; optedOut: boolean; extras: number;
     unconfirmed: boolean; hostNote: string | null; sent: SentEmail[]; received: Received[];
+    dietary: { label: string; people: number; forUnconfirmed: boolean }[]; firstYesAt: string | null;
+    /** The last goodbye has gone or is going, so we will not email them again. */
+    goodbye: boolean; invitationFailed: boolean;
     /** The final result, once the list has closed. */
     result: "ATTENDING" | "DECLINED" | "WAITLISTED" | "NO_REPLY" | null; seats: number | null;
   }[];
@@ -137,10 +142,10 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     FROM runs r LEFT JOIN runs next ON next.id = r.replaced_by
     WHERE r.token = ${token}`;
   if (!run) return null;
-  const [guests, sent, received] = await Promise.all([
+  const [guests, sent, received, [others]] = await Promise.all([
     sql`
       SELECT file_row, guest_id, name, email, vip, held_back, bounced, answer, opted_out, extra_confirmed,
-        extra_unconfirmed, host_note, result, seats
+        extra_unconfirmed, host_note, result, seats, dietary, first_yes_at
       FROM guests WHERE run_id = ${run.id} ORDER BY file_row`,
     sql`
       SELECT file_row, kind, to_address, subject, body, status, sent_at, problem FROM outbox
@@ -148,6 +153,9 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     sql`
       SELECT file_row, kind, received_at, from_address, body, note, added_by_host, outcome, read_at FROM messages
       WHERE run_id = ${run.id} ORDER BY received_at`,
+    sql`
+      SELECT count(*)::int AS n FROM runs
+      WHERE lower(event_id) = lower(${run.event_id}) AND id <> ${run.id} AND stage IN ('sending', 'collecting', 'closing')`,
   ]);
   const iso = (value: unknown) => (value ? new Date(value as string).toISOString() : null);
   return {
@@ -157,6 +165,7 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
     canAddReply: (run.stage === "sending" || run.stage === "collecting") &&
       (!run.closes_at || new Date(run.closes_at) > new Date()),
     unsent: sent.some((s) => s.status === "queued" || s.status === "sending"),
+    otherRunActive: others.n > 0 && ["sending", "collecting", "closing"].includes(run.stage),
     report: run.report ? { text: run.report, incomplete: run.incomplete, closedAt: iso(run.closed_at)! } : null,
     hostEmails: sent.filter((s) => HOST_KINDS.includes(s.kind)).map((s) => ({
       kind: s.kind, to: s.to_address, subject: s.subject, body: s.body, status: s.status, at: iso(s.sent_at),
@@ -166,7 +175,9 @@ export async function getRun(sql: Sql, token: string): Promise<RunView | null> {
       testAddress: isTestAddress(g.email), bounced: g.bounced,
       answer: g.answer, optedOut: g.opted_out, extras: g.extra_confirmed, unconfirmed: g.extra_unconfirmed,
       hostNote: g.host_note || null,
-      result: g.result, seats: g.seats,
+      result: g.result, seats: g.seats, dietary: g.dietary, firstYesAt: iso(g.first_yes_at),
+      goodbye: sent.some((s) => s.file_row === g.file_row && s.kind === "E12"),
+      invitationFailed: sent.some((s) => s.file_row === g.file_row && s.kind === "E1" && s.status === "failed"),
       sent: sent.filter((s) => s.file_row === g.file_row && !HOST_KINDS.includes(s.kind))
         .map((s) => ({ subject: s.subject, body: s.body, status: s.status, at: iso(s.sent_at) })),
       received: received.filter((m) => m.file_row === g.file_row).map((m) => ({

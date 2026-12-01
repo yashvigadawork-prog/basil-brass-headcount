@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MAX_BYTES, ONE_FILE, TOO_BIG } from "@/lib/limits";
+import { parseRecent, recentText } from "@/lib/recent";
 import type { Issue } from "@/lib/check-file";
 import type { Emailed } from "@/lib/file-errors";
 import type { Mode, Previous } from "@/lib/runs";
@@ -137,7 +138,32 @@ export function Start() {
           Checking a file sends nothing to guests. If it has errors, they may be emailed to the host.
         </p>
       </div>
+
+      {state.kind === "empty" && <RecentEvents />}
     </main>
+  );
+}
+
+const noUpdates = () => () => {};
+
+function RecentEvents() {
+  // Empty on the server, then filled from this browser.
+  const events = parseRecent(useSyncExternalStore(noUpdates, recentText, () => "[]"));
+  if (events.length === 0) return null;
+  return (
+    <section aria-labelledby="recent-heading" className="flex flex-col gap-1">
+      <h2 id="recent-heading" className="font-display text-2xl">Recent events</h2>
+      <p className="text-sm text-slate">Only this browser keeps this list.</p>
+      <ul>
+        {events.map((e) => (
+          <li key={e.token}>
+            <Link href={`/e/${e.token}`} className="inline-flex min-h-11 items-center underline wrap-anywhere">
+              {e.eventId} {e.eventName}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
