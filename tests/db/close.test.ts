@@ -122,11 +122,13 @@ test("T-02: capacity 3: the VIP and the first party sit, the other waits and is 
   assert.equal(done.report!.text,
     "G001 | ATTENDING | 2\nG002 | WAITLISTED | 0\nG003 | ATTENDING | 1\n\nTotal headcount: 3\n\nDietary requirements: none");
   assert.deepEqual(done.guests.map((g) => [g.result, g.seats]), [["ATTENDING", 2], ["WAITLISTED", 0], ["ATTENDING", 1]]);
-  assert.deepEqual(gmail.subjects(real("g2")), ["Invitation: Test dinner", "We have your reply", "You are on the waitlist"]);
-  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner", "We have your reply"]);
-  assert.deepEqual(gmail.sent.slice(-2).map((m) => m.to), [real("host"), real("g2")]); // report before waitlist
-  assert.equal(gmail.sent.at(-2)!.text, done.report!.text);
-  assert.equal(gmail.sent.at(-2)!.replyTo, undefined);
+  assert.deepEqual(gmail.subjects(real("g2")), ["Invitation: Test dinner. Please reply", "Confirmation pending: please check your details", "You are on the waitlist"]);
+  // The seated guest is told at close that the seat is confirmed. The waitlisted guest is told that instead.
+  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner. Please reply", "Confirmation pending: please check your details", "Seat confirmed: Test dinner"]);
+  // The report goes first, then the waitlist notice, then the seat confirmations.
+  assert.deepEqual(gmail.sent.slice(-4).map((m) => m.to), [real("host"), real("g2"), real("g1"), real("g3")]);
+  assert.equal(gmail.sent.at(-4)!.text, done.report!.text);
+  assert.equal(gmail.sent.at(-4)!.replyTo, undefined);
 
   const before = gmail.sent.length;
   await run.tick(30);
@@ -144,7 +146,7 @@ test("T-16: AI down at close: it waits, then reports INCOMPLETE and shows the ho
   const done = await run.view();
   assert.match(done.report!.text, /G001 \| DECLINED \| 0[\s\S]*INCOMPLETE: replies from G001 could not be read\. Check before forwarding\./);
   assert.equal(done.report!.incomplete, true);
-  assert.deepEqual(gmail.subjects(real("host")), ["ESCALATION [G001]", "Please check the report", "Final headcount"]);
+  assert.deepEqual(gmail.subjects(real("host")), ["ESCALATION [G001]", "Action needed: please check the report", "Final headcount"]);
   assert.match(done.hostEmails[0].body!, /sent a reply that could not be read/);
   assert.match(done.hostEmails[1].body!, /Count me in please/);
 });
@@ -153,7 +155,7 @@ test("with the mailbox unreadable nobody is reminded, and the close waits, then 
   const gmail = pretend();
   const run = await start("box", { event, guests: [guest(1)] }, gmail);
   await run.tick(3, { box: brokenBox });
-  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner"]);
+  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner. Please reply"]);
   await run.tick(4);
   assert.equal(gmail.subjects(real("g1")).length, 2); // the mailbox is back, so the reminder goes
   await run.tick(9, { box: brokenBox });
@@ -202,7 +204,7 @@ test("a stopped event sends nothing more and cannot be stopped twice (W10)", asy
   await run.tick(30);
   const view = await run.view();
   assert.deepEqual([view.stage, view.unsent, view.report, view.canAddReply], ["stopped", false, null, false]);
-  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner"]);
+  assert.deepEqual(gmail.subjects(real("g1")), ["Invitation: Test dinner. Please reply"]);
 });
 
 test("a late reply is answered once that replies have closed; a late no gets nothing", async () => {

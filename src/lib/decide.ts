@@ -42,7 +42,8 @@ const GENERIC = ["allergy", "intolerance", "free", "food"];
  * repeat the recorded list, and this holds even when it does not.
  */
 export function keepAllergies(reading: Reading, before: GuestState, reply: string): Reading {
-  const said = reply.toLowerCase();
+  // "No other allergies" leaves the ones already named, so those words do not open the door to removing any.
+  const said = reply.toLowerCase().replace(/\bno (other|more|further|additional|new)\s+(food\s+)?\p{L}*/gu, " ");
   if (reading.dietary.status === "not_mentioned" || isAllergy(said) || TAKES_AWAY.test(said)) return reading;
   const listed = new Set(reading.dietary.items.map((i) => i.label.toLowerCase()));
   const dropped = before.dietary.filter((d) => isAllergy(d.label) && !listed.has(d.label.toLowerCase()) &&

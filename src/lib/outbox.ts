@@ -9,7 +9,7 @@ export const DAILY_CAP = 450; // W11
 export const INVITE_CAP = 400;
 /** Emails to the host. Some carry a guest's file row, but a reply to them is never that guest's. */
 export const HOST_KINDS = ["E6", "E7", "E8", "E9"];
-const CLOSING_KINDS = ["E5", "E6", "E7", "E9", "E10"];
+const CLOSING_KINDS = ["E5", "E6", "E7", "E9", "E10", "E15"];
 const MAX_ATTEMPTS = 4; // S3: the first try and 3 retries
 
 export type Failure = "auth" | "limit" | "rejected" | "temporary" | "unknown";
@@ -125,7 +125,7 @@ export async function sendQueue(sql: Sql, mailer: Mailer, runId: string, budgetM
         SELECT o.id FROM outbox o JOIN runs r ON r.id = o.run_id
         WHERE o.run_id = ${runId} AND o.status = 'queued' AND o.id > ${after}
           AND (r.stage IN ('sending', 'collecting', 'closing')
-            OR (r.stage = 'done' AND o.kind IN ('E5', 'E6', 'E7', 'E9', 'E10', 'E12', 'E13')))
+            OR (r.stage = 'done' AND o.kind IN ('E5', 'E6', 'E7', 'E9', 'E10', 'E12', 'E13', 'E15')))
           -- No reminder at or after close, or once the guest has replied.
           AND (o.kind NOT IN ('E2', 'E3') OR (now() < r.closes_at AND NOT EXISTS (
             SELECT 1 FROM messages m WHERE m.run_id = o.run_id AND m.file_row = o.file_row AND m.kind = 'reply')))

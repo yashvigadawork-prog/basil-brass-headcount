@@ -12,7 +12,7 @@ const AT_ONCE = 5; // guests read side by side, so a rush before closing does no
 export const hasWords = (body: string) => /[\p{L}\p{N}]/u.test(body);
 
 // So that a later message adds to the food list instead of replacing it.
-const KEEP_FOOD = `In dietary, list every requirement the sender and the people they bring now have, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when none of them has any requirement. If the reply says nothing about food or allergies, or only thanks us or says it has seen our email, set dietary to not_mentioned.`;
+const KEEP_FOOD = `In dietary, list every requirement the sender and the people they bring now have, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when none of them has any requirement. If the reply says nothing about food preferences or allergies, or only thanks us or says it has seen our email, set dietary to not_mentioned.`;
 
 /**
  * What the AI is told we last asked. Whenever food needs are already recorded it gets them too (no names),
@@ -23,16 +23,16 @@ export function lastAsked(
 ) {
   const food = dietary
     .map((d) => `${d.label} for ${d.people}${d.forUnconfirmed ? " (a guest not yet confirmed)" : ""}`).join(", ");
-  if (extras > 0 && emails.some((e) => e.kind === "E11")) {
-    return `We thanked them and asked for the dietary requirements and allergies of everyone in their group, including themselves.
+  if (emails.some((e) => e.kind === "E11")) {
+    return `We told them their seat is not confirmed and asked them to confirm their details: extra guests, and the food preference and allergies of everyone in their group, including themselves.
 Already recorded: ${extras} extra ${extras === 1 ? "guest" : "guests"}. Food needs: ${food || "none recorded"}.
 A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. If it gives a new number, extra_guests still counts only people besides the sender: "3 of us" is 2. ${KEEP_FOOD}`;
   }
   let asked = emails.some((e) => e.kind === "E4b")
-    ? "We asked how many people they are bringing in total, besides themselves, and any dietary requirements or allergies."
+    ? "We asked how many people they are bringing in total, besides themselves, with each person's food preference and any food allergies."
     : emails.some((e) => e.kind === "E4a")
-      ? "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements or allergies."
-      : "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements or allergies?";
+      ? "We asked them to answer Yes or No, how many people they are bringing, each person's food preference and any food allergies (or None)."
+      : "We invited them and asked four questions: 1. are you coming, 2. are you bringing anyone (how many people), 3. each person's food preference (Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian or something else), 4. any food allergies, or write None.";
   if (largePending !== null) asked += `\nThey had said ${largePending} extra guests. We asked them to confirm that number.`;
   return food ? `${asked}\nFood needs already recorded: ${food}. ${KEEP_FOOD}` : asked;
 }

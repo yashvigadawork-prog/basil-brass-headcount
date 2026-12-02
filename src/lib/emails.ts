@@ -1,6 +1,7 @@
 // Fixed email wording (build spec 4.1). The AI never writes an email, so no email can promise
 // something that is not true. Subjects and the final report are exact, as the assignment asks.
 import type { Issue } from "./check-file.ts";
+import { isAllergy } from "./allergy.ts";
 import type { Dietary } from "./decide.ts";
 
 export type Email = { subject: string; text: string };
@@ -31,16 +32,28 @@ const noUnconfirmed = "Guests who are not yet confirmed are not included.";
 
 const questions = `1. Are you coming?
 2. Are you bringing anyone? If so, how many people?
-3. Do you or your guests have any dietary requirements or allergies?`;
+3. What food does each person prefer? Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian (vegetarian plus eggs), or something else (for example Halal).
+4. Does anyone have a food allergy, such as nuts, shellfish, gluten or dairy? If not, please write "None".`;
 
 // The first words of this line are how quoted copies of our email are recognised in replies.
 export const ASK_LINE = "Just reply to this email and tell us:";
 const ask = (closes: Date) => [`${ASK_LINE}\n${questions}`, `Please reply by ${formatTime(closes)}.`];
 
 export const invitation = (e: { eventId: string; eventName: string; guestName: string; closes: Date }): Email => ({
-  subject: `[${e.eventId}] Invitation: ${e.eventName}`,
+  subject: `[${e.eventId}] Invitation: ${e.eventName}. Please reply`,
   text: letter(e.guestName, `You're invited to ${e.eventName}, and we would love to have you with us.`, ...ask(e.closes)),
 });
+
+/** What is recorded, split into what each person prefers and what they are allergic to. */
+function foodLines(dietary: Dietary[]) {
+  // The words come from the guest's reply, so anything that looks like a link is left out.
+  const shown = dietary.filter((d) => !d.forUnconfirmed && !WEB_LINK.test(d.label));
+  const list = (items: Dietary[]) => items.map((d) => `${d.label} (${d.people})`).join(", ");
+  return {
+    preference: list(shown.filter((d) => !isAllergy(d.label))) || "not noted yet",
+    allergies: list(shown.filter((d) => isAllergy(d.label))) || "none noted",
+  };
+}
 
 export type GuestFacts = {
   eventId: string; eventName: string; guestName: string; closes: Date;
@@ -65,31 +78,31 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
         `This is our last reminder about ${g.eventName}. If you can join us, we would love to hear from you.`,
         ...ask(g.closes));
     case "E4a":
-      return email("Please confirm: are you coming?",
+      return email("Action needed: are you coming?",
         "Thank you for getting back to us. We couldn't quite tell whether you will be joining us.",
-        "Could you reply with Yes or No? If it's a yes, please also tell us how many people you are bringing (0 if none), and any dietary requirements or allergies for you or your guests.",
+        "Could you reply with Yes or No? If it's a yes, please also tell us how many people you are bringing (0 if none), each person's food preference (Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian or something else), and any food allergies (or \"None\").",
         `Please reply by ${by}. If we still can't tell by then, we will count you as not attending, and guests who are not confirmed will not be able to join.`);
     case "E4b":
-      return email("Please confirm: how many guests?",
+      return email("Action needed: how many guests?",
         "Thank you, we have noted that you would like to come. Your seats are not confirmed yet.",
         `Confirmed extra guests so far: ${g.extras}.`,
-        "How many people are you bringing in total, besides yourself? Please include anyone already counted (0 if none), along with their dietary requirements and allergies.",
+        "How many people are you bringing in total, besides yourself? Please include anyone already counted (0 if none), with each person's food preference and any food allergies.",
         `Please reply by ${by}. Guests who are not confirmed by then will not be able to join.`);
-    case "E11":
-      return email("We have your reply",
-        `Thank you, we have your reply. It's lovely to know you would like to join us for ${g.eventName}.`,
-        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`,
-        // Asked about the whole group, so that the answer can safely replace what we have.
-        g.extras > 0 && `If you haven't shared everyone's dietary requirements and allergies, please reply by ${by} with them for everyone in your group, including yourself.`,
-        "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+    case "E11": { // The seat is not confirmed yet: ask the guest to confirm what we have noted.
+      const food = foodLines(g.dietary);
+      return email("Confirmation pending: please check your details",
+        "Your seat is not confirmed yet. Please confirm the following details:",
+        `Extra guests: ${g.extras}${g.unconfirmed ? `\n${noUnconfirmed}` : ""}\nFood preference: ${food.preference}\nAllergies: ${food.allergies}`,
+        `If anything is missing or wrong, please reply by ${by}. Please cover everyone in your group, and write "None" if there are no allergies.`,
+        "If there isn't enough room, we will email you once replies close. Thank you for your reply.");
+    }
     case "E14": { // One more reply after the thank-you: what is now recorded.
-      // The food words come from the guest's reply, so anything that looks like a link is left out.
-      const food = g.dietary.filter((d) => !d.forUnconfirmed && !WEB_LINK.test(d.label))
-        .map((d) => `${d.label} (${d.people})`).join(", ");
-      return email("We have your update",
-        `Thank you, we have your update for ${g.eventName}. Here is what we have noted.`,
-        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}\nDietary requirements and allergies: ${food || "none noted"}.`,
-        "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
+      const food = foodLines(g.dietary);
+      return email("Your details are updated. Please check them",
+        `Thank you, we have updated your details for ${g.eventName}. Please check them:`,
+        `Extra guests: ${g.extras}${g.unconfirmed ? `\n${noUnconfirmed}` : ""}\nFood preference: ${food.preference}\nAllergies: ${food.allergies}`,
+        `If anything is wrong, please reply by ${by}.`,
+        "Your seat is not confirmed yet. If there isn't enough room, we will email you once replies close.");
     }
     case "E13": // A reply after close.
       return email("Replies have closed",
@@ -121,7 +134,7 @@ export const issueLine = (i: Issue) => {
 const toHost = (...paragraphs: string[]) => ["Hello,", ...paragraphs, "Regards,\nBasil & Brass"].join("\n\n");
 
 export const fileErrors = (eventId: string, errors: Issue[]): Email => ({
-  subject: `[${eventId}] File could not be used`,
+  subject: `[${eventId}] Action needed: file could not be used`,
   text: toHost(
     "We couldn't use the guest list you uploaded. No emails were sent to guests.",
     `Please fix the following and upload it again:\n${errors.map((e) => `- ${issueLine(e)}`).join("\n")}`),
@@ -145,6 +158,21 @@ export const extraNotConfirmed = (e: { eventId: string; eventName: string }, g: 
     `We didn't receive a confirmation in time, so we're sorry to say that guests who were not confirmed cannot join ${e.eventName}.`,
     `Seats confirmed for you: ${g.extras + 1}. We look forward to seeing you.`),
 });
+
+/** Sent at close to a guest who has a seat, so silence never has to mean "you are in". */
+export const seatConfirmed = (
+  e: { eventId: string; eventName: string }, g: { name: string; extras: number; dietary: Dietary[] },
+): Email => {
+  const food = foodLines(g.dietary);
+  const seats = g.extras + 1;
+  return {
+    subject: `[${e.eventId}] Seat confirmed: ${e.eventName}`,
+    text: letter(g.name,
+      `Your seat is confirmed. We look forward to seeing you at ${e.eventName}.`,
+      `Seats confirmed for you: ${seats}${g.extras > 0 ? ` (you and ${g.extras} ${g.extras === 1 ? "guest" : "guests"})` : ""}\nFood preference: ${food.preference}\nAllergies: ${food.allergies}`,
+      "Replies have closed. If anything is wrong or changes, please let the host know directly."),
+  };
+};
 
 /** 4.2: the exact report. Nothing is added above or below it. */
 export const finalReport = (eventId: string, report: string): Email =>
@@ -172,5 +200,5 @@ export function checkReport(eventId: string, unread: (Person & { unread: string[
       "Check them before you forward the report.");
   }
   if (mailboxDown) parts.push("We could not read the mailbox, so some replies may be missing.");
-  return { subject: `[${eventId}] Please check the report`, text: toHost(...parts) };
+  return { subject: `[${eventId}] Action needed: please check the report`, text: toHost(...parts) };
 }

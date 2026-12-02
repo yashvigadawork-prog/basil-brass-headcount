@@ -35,16 +35,18 @@ extra_guests counts people the sender brings BESIDES the sender.
 - A large number is still reported as written.
 
 dietary:
-- status "stated": one item per requirement, with how many people have it. Use these labels when they fit: Vegetarian, Vegan, Jain, Eggless, Gluten-free, Dairy-free, Halal, Kosher. Otherwise use the guest's words.
+- status "stated": one item per requirement, with how many people have it. Use these labels when they fit: Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian, Eggless, Gluten-free, Dairy-free, Halal, Kosher. "veg" means Vegetarian and "non-veg" means Non-vegetarian. Otherwise use the guest's words.
+- We ask separately for each person's food preference and for allergies, and you report both in this one list. What each person eats ("Vegetarian", "non-veg", "I'm veg, she is non-veg") is a food preference: one item for each preference, counting the people who have it.
+- "None" or "no allergies" about allergies is not a food need, and it never removes or replaces a preference: "Vegetarian, no allergies" is just Vegetarian. "No other allergies" does not remove the allergies they have named.
 - An allergy or intolerance names exactly what the guest names, such as "Peanut allergy", "Sesame allergy", "Egg allergy", "Shellfish allergy" or "Lactose intolerance". Use "Nut allergy" only when they say nuts and "Seafood allergy" only when they say seafood: one particular nut or seafood keeps its own name ("Cashew allergy", "Almond allergy", "Prawn allergy"). Never merge, widen or drop one. Each different allergy is its own item. A lactose intolerance is always "Lactose intolerance". In Hindi or Hinglish, moongphali (मूंगफली) means peanuts, so it is a "Peanut allergy", never a "Nut allergy".
 - List only needs of the sender and the people they bring. Ignore the needs of anyone who is not coming.
 - A question about the food, such as "Do you have vegan food?" or "Will there be Jain options?", does not say that anyone needs it. Do not list it: put the question in note_for_host.
 - A name or a signature is never a food need: "Regards, Priya Jain" says nothing about food.
-- Likes and wishes ("I love seafood", "non-veg is fine") are not requirements. Allergies to medicines, animals or other things that are not food are not dietary: put them in note_for_host.
+- Likes and wishes ("I love seafood") are not requirements, but saying what they eat ("non-veg", "I eat meat") is the preference Non-vegetarian. Allergies to medicines, animals or other things that are not food are not dietary: put them in note_for_host.
 - A need they say they do not have, or no longer have ("no nut allergy", "I'm not vegetarian any more"), is never listed. If that leaves nothing, the status is "none".
 - When the reply does not say who, count 1 (the sender). "We're both vegan" is Vegan, 2 people. "One of us has a nut allergy" is 1.
 - for_unconfirmed: true only when the requirement belongs to a person who is only possible.
-- status "none": they say there are no requirements. status "not_mentioned": nothing about food.
+- status "none": they say they have no preference and no allergies at all ("no requirements", "anything is fine"). status "not_mentioned": nothing about food.
 
 opt_out: true when they ask us to stop emailing or contacting them, or to be left alone. Declining alone is not opting out.
 

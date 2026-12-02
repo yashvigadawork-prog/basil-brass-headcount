@@ -22,6 +22,8 @@ const askedHowMany: Start = {
 
 type Want = {
   answer: GuestState["answer"]; extras?: number; food?: string[]; note?: boolean; warns?: boolean; optedOut?: boolean;
+  /** For answers where more than one result is right. */
+  ok?: (food: string[], warned: boolean) => boolean;
 };
 const yes = (food: string[] = [], more: Partial<Want> = {}): Want => ({ answer: "yes", extras: 0, food, ...more });
 
@@ -36,9 +38,10 @@ const CASES: [Start, string, Want][] = [
   [invited, "Coming. I'm allergic to penicillin.", yes([], { note: true })],
   [invited, "Yes! I'm allergic to dogs, will there be any at the venue?", yes([], { note: true })],
   [invited, "Yes, coming. Do you have vegan food?", yes([], { note: true })],
-  [invited, "Yes. No nut allergy or anything, I eat everything.", yes()],
+  // Expected [] before the email asked for a food preference. "I eat everything" now answers that question.
+  [invited, "Yes. No nut allergy or anything, I eat everything.", { answer: "yes", extras: 0, ok: (food) => food.length === 0 || list(food) === "non-vegetarian:1" }],
   [invited, "I'll come. My boss is vegan but he isn't coming.", yes()],
-  [invited, "Yes, I love seafood! Non-veg is totally fine.", yes()],
+  [invited, "Yes, I love seafood! Non-veg is totally fine.", yes(["Non-vegetarian:1"])], // was [] before preferences were asked for
   [invited, "Haan main aaunga. Mujhe moongphali se allergy hai.", yes(["Peanut allergy:1"])],
   [invited, "हाँ, मैं आऊँगी। मुझे मूंगफली से एलर्जी है।", yes(["Peanut allergy:1"])],
   [invited, "Coming with my husband. He's allergic to shellfish, I'm vegetarian.", yes(["Shellfish allergy:1", "Vegetarian:1"], { extras: 1 })],
@@ -86,7 +89,9 @@ const UNSEEN: [Start, string, Want][] = [
   [thanked(["Nut allergy"]), "Will be a bit late, around 8:30", yes(["Nut allergy:1"])],
   [askedIfComing(["Seafood allergy"]), "Yes, count me in", yes(["Seafood allergy:1"])],
   [askedHowMany, "My wife is joining, so 1 guest.", yes(["Jain:1"], { extras: 1 })],
-  [thanked(["Vegetarian:2"], 1), "My husband is no longer coming, only me", { answer: "yes", extras: 0, warns: true }],
+  // First expected a warning, because the AI used to leave the count at 2. It now lowers it to 1, which is right.
+  // Either the count is lowered to 1 or the host is warned that it was left unchanged. Both runs have happened.
+  [thanked(["Vegetarian:2"], 1), "My husband is no longer coming, only me", { answer: "yes", extras: 0, ok: (food, warned) => list(food) === "vegetarian:1" || warned }],
 ];
 
 // Misspellings, slang, shouting and Hinglish spellings. Expected results were written before the first run.
@@ -119,10 +124,34 @@ const TYPOS: [Start, string, Want][] = [
   [thanked(["Nut allergy"]), "sory cant come after all", { answer: "no" }],
 ];
 
+// Replies to the four-question invitation. Expected results were written before the first run.
+// Run: npm run test:ai:hard -- format
+const FORMAT: [Start, string, Want][] = [
+  [invited, "1. Yes\n2. 1\n3. Vegetarian, Non-vegetarian\n4. None", yes(["Non-vegetarian:1", "Vegetarian:1"], { extras: 1 })],
+  [invited, "Yes, just me. Vegetarian. No allergies.", yes(["Vegetarian:1"])],
+  [invited, "Yes\n0\nNon veg\nNone", yes(["Non-vegetarian:1"])],
+  [invited, "Yes, me and my wife. Both non-veg. She is allergic to prawns.", yes(["Non-vegetarian:2", "Prawn allergy:1"], { extras: 1 })],
+  [invited, "Coming. Veg. Nut allergy.", yes(["Nut allergy:1", "Vegetarian:1"])],
+  [invited, "Yes, 3 of us: 2 veg and 1 non-veg. No allergies.", yes(["Non-vegetarian:1", "Vegetarian:2"], { extras: 2 })],
+  [invited, "Yes, with my husband. Both Jain. No allergies", yes(["Jain:2"], { extras: 1 })],
+  [invited, "1. Yes 2. 0 3. Vegan 4. Allergic to sesame", yes(["Sesame allergy:1", "Vegan:1"])],
+  [invited, "Yes. Allergies: none", yes()],
+  [invited, "Yes, I eat meat. Egg allergy though.", yes(["Egg allergy:1", "Non-vegetarian:1"])],
+  [invited, "Yes. Eggetarian. No allergies.", yes(["Eggetarian:1"])],
+  [thanked(["Nut allergy"]), "Vegetarian, no other allergies", yes(["Nut allergy:1", "Vegetarian:1"])],
+  [thanked(["Vegetarian"]), "Allergies: None", yes(["Vegetarian:1"], { warns: false })],
+  [thanked(["Vegetarian", "Nut allergy"]), "Correction: no allergies at all, I misread the question", yes(["Vegetarian:1"], { warns: true })],
+  [thanked([]), "Non-veg for me", yes(["Non-vegetarian:1"])],
+  [thanked(["Vegetarian"]), "Actually I eat chicken now", yes(["Non-vegetarian:1"])],
+  [thanked(["Vegetarian:1", "Non-vegetarian:1"], 1), "All correct, thanks", yes(["Non-vegetarian:1", "Vegetarian:1"], { extras: 1, warns: false })],
+  [thanked(["Non-vegetarian"], 1), "My wife is veg", yes(["Non-vegetarian:1", "Vegetarian:1"], { extras: 1 })],
+];
+
 const list = (food: string[]) => food.map((f) => f.toLowerCase()).sort().join(", ");
 const unseen = process.argv.includes("unseen");
 const typos = process.argv.includes("typos");
-const cases = typos ? TYPOS : unseen ? UNSEEN : CASES;
+const format = process.argv.includes("format");
+const cases = format ? FORMAT : typos ? TYPOS : unseen ? UNSEEN : CASES;
 const ROUNDS = unseen ? 1 : 2;
 let right = 0;
 for (let round = 1; round <= ROUNDS; round++) {
@@ -137,6 +166,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       want.extras !== undefined && state.extras !== want.extras && `extras ${state.extras}`,
       want.food !== undefined && list(food) !== list(want.food) && `food [${food.join(", ")}]`,
       want.optedOut !== undefined && state.optedOut !== want.optedOut && `opted out ${state.optedOut}`,
+      want.ok && !want.ok(food, warned) && `food [${food.join(", ")}], warning ${warned}`,
       want.note && !reading.note_for_host && "no note for the host",
       want.warns !== undefined && warned !== want.warns && `warning ${warned}`,
     ].filter(Boolean);
@@ -144,5 +174,5 @@ for (let round = 1; round <= ROUNDS; round++) {
     else console.log(`✖ round ${round} "${reply.replace(/\n/g, " / ")}" -> ${wrong.join("; ")}\n    read as ${JSON.stringify(reading)}`);
   }
 }
-console.log(`${typos ? "misspelled " : unseen ? "unseen " : ""}hard replies: ${right}/${cases.length * ROUNDS}`);
+console.log(`${format ? "four-question " : typos ? "misspelled " : unseen ? "unseen " : ""}hard replies: ${right}/${cases.length * ROUNDS}`);
 process.exitCode = right === cases.length * ROUNDS ? 0 : 1;

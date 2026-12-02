@@ -1,6 +1,6 @@
 // Reminders, seats, results and the report (build spec 2.2 to 2.5 and 4.2). Plain code: no AI, no database.
 import type { Dietary, GuestState } from "./decide.ts";
-import { checkReport, escalation, extraNotConfirmed, finalReport, waitlisted, type Email } from "./emails.ts";
+import { checkReport, escalation, extraNotConfirmed, finalReport, seatConfirmed, waitlisted, type Email } from "./emails.ts";
 
 export type Reminder = { kind: string; status: string; at: Date | null };
 
@@ -51,7 +51,7 @@ export type Party = {
   unread: string[];
 };
 
-export type ClosingEmail = { fileRow: number; kind: "E5" | "E6" | "E7" | "E9" | "E10"; to: "host" | "guest"; email: Email };
+export type ClosingEmail = { fileRow: number; kind: "E5" | "E6" | "E7" | "E9" | "E10" | "E15"; to: "host" | "guest"; email: Email };
 
 /** Dietary needs of people attending, highest count first, then A to Z. */
 export function foodTotals(attending: { party: { dietary: Dietary[] }; seats: number }[]) {
@@ -98,7 +98,7 @@ export function closeEvent(
     ...(event.mailboxDown ? ["INCOMPLETE: the mailbox could not be read. Check before forwarding."] : []),
   ].join("\n");
 
-  // The order they are sent in: escalations, the check notice, the report, waitlist, unconfirmed extras.
+  // The order they are sent in: escalations, the check notice, the report, waitlist, unconfirmed extras, seat confirmed.
   const emails: ClosingEmail[] = [];
   for (const { party: p, status } of results) {
     if (!p.vip || p.heldBack) continue;
@@ -120,6 +120,12 @@ export function closeEvent(
   for (const { party: p, status } of results) {
     if (status === "ATTENDING" && p.unconfirmed && mayHear(p)) { // C
       emails.push({ fileRow: p.fileRow, kind: "E10", to: "guest", email: extraNotConfirmed(event, p) });
+    }
+  }
+  // Last, so that if the daily limit is reached, the host's emails and the waitlist notices have already gone.
+  for (const { party: p, status } of results) {
+    if (status === "ATTENDING" && !p.unconfirmed && mayHear(p)) {
+      emails.push({ fileRow: p.fileRow, kind: "E15", to: "guest", email: seatConfirmed(event, p) });
     }
   }
   return { results, report, incomplete, emails };

@@ -16,10 +16,10 @@ test("times are IST with the date, including noon and midnight", () => {
 
 test("the invitation greets by name, asks all three questions and starts with the event ID", () => {
   const email = invitation({ eventId: "EV-01", eventName: "Annual Client Dinner", guestName: "Neha Joshi", closes: at(32) });
-  assert.equal(email.subject, "[EV-01] Invitation: Annual Client Dinner");
+  assert.equal(email.subject, "[EV-01] Invitation: Annual Client Dinner. Please reply");
   assert.match(email.text, /^Hi Neha Joshi,/);
   assert.match(email.text, /Warm regards,\nThe Basil & Brass team$/);
-  for (const asked of ["Are you coming?", "bringing anyone?", "dietary requirements or allergies?", "Please reply by 1 Dec, 4:02 pm IST."]) {
+  for (const asked of ["Are you coming?", "bringing anyone?", "Non-vegetarian", "food allergy", "Please reply by 1 Dec, 4:02 pm IST."]) {
     assert.ok(email.text.includes(asked), asked);
   }
 });
@@ -34,7 +34,7 @@ test("the file-error email names each sheet, row and column", () => {
     { sheet: "Guests", row: 4, column: "email", message: "Email is missing" },
     { sheet: "Event", row: null, column: null, message: "Sheet \"Event\" is missing" },
   ]);
-  assert.equal(email.subject, "[EV-01] File could not be used");
+  assert.equal(email.subject, "[EV-01] Action needed: file could not be used");
   assert.match(email.text, /No emails were sent to guests/);
   assert.match(email.text, /- Guests sheet, row 4, email: Email is missing/);
   assert.match(email.text, /- Event sheet: Sheet "Event" is missing/);

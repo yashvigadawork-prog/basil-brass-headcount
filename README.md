@@ -75,7 +75,7 @@ From the assignment:
 
 **One departure from the assignment.** It says a guest who declines, or asks to be left alone, is never emailed again. This app sends them **one last email confirming it**, then nothing, as unsubscribe services usually do. A strict test of that rule may count this email against it.
 
-**Also added:** a clear yes gets one "we have your reply" email, so a guest knows it arrived. It says seats are not confirmed yet. If they are bringing someone, it also asks them to reply with the dietary requirements for everyone in their group, if they have not shared them. That reply updates the food count. One later reply with something new gets one "we have your update" email that lists what was noted. A late reply from someone not in the headcount is told that replies have closed.
+**Also added:** the invitation asks four questions: coming, who else, each person's food preference (Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian or something else) and, separately, any food allergies (or "None"). A clear yes gets one thank-you that opens with "Your seat is not confirmed yet. Please confirm the following details" and lists what was noted: extra guests, food preference and allergies. One later reply with something new gets one "your details are updated" email. At close, every seated guest gets one "Seat confirmed" email with their seats, food preference and allergies. It goes last, after the host's report and the waitlist notices, so the daily limit can never hold those back. Guests who asked us to stop, or whose extra guest is not confirmed, do not get it. A late reply from someone not in the headcount is told that replies have closed. Subjects start with the event ID and say what is needed, such as "Action needed", "Please reply" or "Confirmation pending". The final headcount and VIP alert subjects stay exactly as the assignment says.
 
 Choices the assignment leaves open:
 
@@ -89,7 +89,8 @@ Choices the assignment leaves open:
 | A reply after close | Not counted, even if seats are free. Someone not in the headcount gets one "replies have closed" email. It never goes to anyone who said no or asked to be left alone, before or in that late reply, or to anyone already attending or waitlisted. Gmail is watched for 2 hours after close |
 | "A colleague will come instead" | The guest is declined, the colleague is not counted, and the host sees the note |
 | Food needs | Counted for attending people. If a reply does not say who, only the sender |
-| Allergies | Treated as food needs, and the host is also shown the guest’s own words |
+| Food preference | Asked for each person (Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian or other) and counted in the report like any other need, so the host sees the vegetarian and non-vegetarian split |
+| Allergies | Asked as a separate question, counted with the food needs, and the host is also shown the guest’s own words |
 | Typos | The AI reads by meaning, so misspelled replies are read. The allergy word-spotter allows one or two slips, and the file check warns about likely email-domain typos such as gmial.com |
 | A guest said no, then yes | The yes counts. They still get no more email, and the host is told if that matters |
 | The same file again | Opens the running event. No new emails |
@@ -129,13 +130,13 @@ Choices the assignment leaves open:
 
 The database tests remove the rows they create. All of these use a pretend Gmail and send nothing. Run them only while no real event is running or has closed in the last 2 hours, because they share its database.
 
-**Results, 2 Dec 2026:** 82 of 82 offline tests passed on the latest code. The database tests passed 36 of 36 and the acceptance tests 16 of 16 on the same code, run when no live event was running.
+**Results, 2 Dec 2026:** 86 of 86 offline tests passed on the latest code. The database tests passed 36 of 36 and the acceptance tests 16 of 16 on the same code, run when no live event was running.
 
 **AI score** (`gemini-3.5-flash-lite`): **40 of 40** sample replies, with all 20 clear yes, no and stop replies right. The first run scored 39 of 40; one line of the AI's instructions was then fixed. Several samples match examples in those instructions, so 15 differently worded replies were also checked: **15 of 15**. These are made-up replies, so real ones may still be misread. The event page shows how each reply was read.
 
 `npm run test:ai:food` checks replies to the thank-you's food question: **22 of 22** (two rounds, 2 Dec).
 
-`npm run test:ai:hard -- typos` checks 25 misspelled, slangy, shouted or Hinglish replies: **50 of 50** over two rounds, with no instruction changed for them. `npm run test:ai:hard` checks 35 tricky food, allergy and change-of-mind replies: **70 of 70** over two rounds, and `-- unseen` runs 14 reworded ones: **14 of 14**. Both sets first showed faults (62 of 70 and 13 of 14) that were then fixed, so these replies are no longer unseen. For one reply that tells the AI to record 9 guests, the number is not checked: the AI has recorded both 9 and none. On the backup model (`gemini-3.1-flash-lite`): 40 of 40 samples and 70 of 70 tricky replies in the last run, after one earlier run each with misses; in the food check it fails a bare "Thanks!", which would send one unneeded update email.
+`npm run test:ai:hard -- format` checks 18 replies to the four-question email, including "Allergies: None" after a recorded preference and "no other allergies" after a recorded allergy: **36 of 36** over two rounds on the first run, with no instruction changed for them. After the questions changed, four older expectations were reworded: "I eat everything" and "non-veg is fine" now count as the preference Non-vegetarian, and a shrinking group is now either lowered by the AI or flagged to the host. `npm run test:ai:hard -- typos` checks
 
 **A fault the acceptance runs found:** the AI marked automatically written answers as "automatic", and the app ignored them, even a clear no. Now a message is set aside only if it is automatic **and** answers nothing.
 

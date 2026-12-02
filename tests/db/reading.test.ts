@@ -66,7 +66,7 @@ test("yes: one thank-you, and nothing after thanks", async () => {
   await say(run, "G001", "yes please");
   await say(run, "G001", "thanks");
   await say(run, "G001", "yes again");
-  assert.deepEqual(emailsTo(real("a1")), ["Invitation: Test dinner", "We have your reply"]);
+  assert.deepEqual(emailsTo(real("a1")), ["Invitation: Test dinner. Please reply", "Confirmation pending: please check your details"]);
   const [guest] = (await getRun(sql, run.token))!.guests;
   assert.deepEqual([guest.answer, guest.received.length], ["yes", 3]);
   assert.equal(guest.received[1].outcome, "Nothing new. Nothing changed.");
@@ -76,7 +76,7 @@ test("no: one goodbye, then silence even when the answer changes", async () => {
   const run = await newRun("b", [real("b1")]);
   await say(run, "G001", "no sorry");
   await say(run, "G001", "yes after all");
-  assert.deepEqual(emailsTo(real("b1")), ["Invitation: Test dinner", "We have noted your reply"]);
+  assert.deepEqual(emailsTo(real("b1")), ["Invitation: Test dinner. Please reply", "We have noted your reply"]);
   assert.equal((await getRun(sql, run.token))!.guests[0].answer, "yes"); // U: counted, not emailed
 });
 
@@ -85,7 +85,7 @@ test("maybe then maybe: one question, and the AI is told what was asked", async 
   asked.length = 0;
   await say(run, "G001", "maybe");
   await say(run, "G001", "maybe still");
-  assert.deepEqual(emailsTo(real("c1")), ["Invitation: Test dinner", "Please confirm: are you coming?"]);
+  assert.deepEqual(emailsTo(real("c1")), ["Invitation: Test dinner. Please reply", "Action needed: are you coming?"]);
   assert.match(asked[0], /We invited them/);
   assert.match(asked[1], /answer Yes or No/);
 });
@@ -143,7 +143,7 @@ test("a lone thumbs-down is asked about, never treated as a no (M24)", async () 
   asked.length = 0;
   await say(run, "G001", "👎");
   assert.equal(asked.length, 0); // the AI is not consulted
-  assert.deepEqual(emailsTo(real("emoji1")), ["Invitation: Test dinner", "Please confirm: are you coming?"]);
+  assert.deepEqual(emailsTo(real("emoji1")), ["Invitation: Test dinner. Please reply", "Action needed: are you coming?"]);
   assert.equal((await getRun(sql, run.token))!.guests[0].answer, "unclear");
 });
 
@@ -154,7 +154,7 @@ test("an emoji after a yes keeps the yes, sends nothing and asks the host to che
   const [guest] = (await getRun(sql, run.token))!.guests;
   assert.equal(guest.answer, "yes");
   assert.match(guest.received[1].outcome!, /\nCheck: This reply could not be read/);
-  assert.deepEqual(emailsTo(real("keep1")), ["Invitation: Test dinner", "We have your reply"]);
+  assert.deepEqual(emailsTo(real("keep1")), ["Invitation: Test dinner. Please reply", "Confirmation pending: please check your details"]);
 });
 
 test("a rush of replies is read together, in order for each guest, and one stuck reply holds up nobody", async () => {

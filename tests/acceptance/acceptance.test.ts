@@ -71,10 +71,12 @@ const reply = (id: string, from: string, over: Partial<Incoming> = {}): Incoming
   delayed: false, calendar: false, ...over,
 });
 
-const CLARIFY = "Please confirm: are you coming?";
-const HOW_MANY = "Please confirm: how many guests?";
-const THANKS = "We have your reply";
+const CLARIFY = "Action needed: are you coming?";
+const HOW_MANY = "Action needed: how many guests?";
+const THANKS = "Confirmation pending: please check your details";
 const GOODBYE = "We have noted your reply";
+const INVITE = "Invitation. Please reply";
+const CONFIRMED = "Seat confirmed";
 const WAITLIST = "You are on the waitlist";
 const EXTRA = "Your extra guest is not confirmed";
 
@@ -92,7 +94,7 @@ test("T-04: maybe, then maybe: one question only, then DECLINED", async () => {
   await run.say(1, "Maybe, let me check");
   await run.say(1, "Still not sure, sorry");
   assert.deepEqual(await run.lines(), ["G001 | DECLINED | 0"]);
-  assert.deepEqual(run.to(1), ["Invitation", CLARIFY]);
+  assert.deepEqual(run.to(1), [INVITE, CLARIFY]);
 });
 
 test("T-05: maybe, then yes: ATTENDING", async () => {
@@ -100,7 +102,7 @@ test("T-05: maybe, then yes: ATTENDING", async () => {
   await run.say(1, "Maybe, let me check");
   await run.say(1, "Yes, I can make it. Just me.");
   assert.deepEqual(await run.lines(), ["G001 | ATTENDING | 1"]);
-  assert.deepEqual(run.to(1), ["Invitation", CLARIFY, THANKS]);
+  assert.deepEqual(run.to(1), [INVITE, CLARIFY, THANKS, CONFIRMED]);
 });
 
 test("T-06: stop emailing me: one last email, then nothing", async () => {
@@ -110,7 +112,7 @@ test("T-06: stop emailing me: one last email, then nothing", async () => {
   await run.tick(5);
   await run.say(1, "Hello again");
   assert.deepEqual(await run.lines(), ["G001 | DECLINED | 0"]);
-  assert.deepEqual(run.to(1), ["Invitation", GOODBYE]);
+  assert.deepEqual(run.to(1), [INVITE, GOODBYE]);
 });
 
 test("T-07: an out-of-office reply does not stop the reminders", async () => {
@@ -161,7 +163,7 @@ test("T-13: might bring someone, then silence: one question, ATTENDING 1, told a
   const run = await start("t13");
   await run.say(1, "Yes, might bring someone");
   assert.deepEqual(await run.lines(), ["G001 | ATTENDING | 1"]);
-  assert.deepEqual(run.to(1), ["Invitation", HOW_MANY, EXTRA]);
+  assert.deepEqual(run.to(1), [INVITE, HOW_MANY, EXTRA]);
 });
 
 test("T-14: might bring someone, then yes one: ATTENDING 2 and no extra notice", async () => {
@@ -169,7 +171,7 @@ test("T-14: might bring someone, then yes one: ATTENDING 2 and no extra notice",
   await run.say(1, "Yes, might bring someone");
   await run.say(1, "Yes, one");
   assert.deepEqual(await run.lines(), ["G001 | ATTENDING | 2"]);
-  assert.deepEqual(run.to(1), ["Invitation", HOW_MANY, THANKS]);
+  assert.deepEqual(run.to(1), [INVITE, HOW_MANY, THANKS, CONFIRMED]);
 });
 
 test("T-15: a corrected list does not email someone who said no, and shows them DECLINED", async () => {
@@ -196,7 +198,7 @@ test("T-18: yes, then thanks: one thank-you and nothing after", async () => {
   await run.say(1, "Yes");
   await run.say(1, "Thanks!");
   assert.deepEqual(await run.lines(), ["G001 | ATTENDING | 1"]);
-  assert.deepEqual(run.to(1), ["Invitation", THANKS]);
+  assert.deepEqual(run.to(1), [INVITE, THANKS, CONFIRMED]);
 });
 
 test("T-19: no, then another message: one last email, no reminders, nothing after", async () => {
@@ -206,7 +208,7 @@ test("T-19: no, then another message: one last email, no reminders, nothing afte
   await run.tick(3);
   await run.tick(5);
   assert.deepEqual(await run.lines(), ["G001 | DECLINED | 0"]);
-  assert.deepEqual(run.to(1), ["Invitation", GOODBYE]);
+  assert.deepEqual(run.to(1), [INVITE, GOODBYE]);
 });
 
 test("T-20: answers marked as automatic are counted: yes, no and maybe", async () => {

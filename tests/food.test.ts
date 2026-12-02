@@ -142,14 +142,20 @@ test("Needs you shows checks and allergy words for people who may come, and not 
   assert.match(needs[2].text, /noted as Egg allergy/);
 });
 
-test("guest emails ask about allergies by name", () => {
+test("guest emails list the food choices and ask about allergies as a separate question", () => {
   const facts: GuestFacts = {
     eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
     extras: 1, unconfirmed: false, coming: true, optedOut: false, dietary: [],
   };
-  for (const kind of ["E1", "E2", "E3", "E4a", "E4b", "E11", "E14"] as const) {
-    assert.match(guestEmail(kind, facts).text, /allergies/i, kind);
+  for (const kind of ["E1", "E2", "E3", "E4a", "E4b"] as const) {
+    assert.match(guestEmail(kind, facts).text, /food allerg/i, kind);
   }
+  // The invitation and both reminders list the choices, then ask about allergies as a separate question.
+  for (const kind of ["E1", "E2", "E3"] as const) {
+    assert.match(guestEmail(kind, facts).text,
+      /3\. What food does each person prefer\? Vegetarian, Non-vegetarian, Vegan, Jain, Eggetarian \(vegetarian plus eggs\), or something else \(for example Halal\)\.\n4\. Does anyone have a food allergy, such as nuts, shellfish, gluten or dairy\? If not, please write "None"\./, kind);
+  }
+  for (const kind of ["E11", "E14"] as const) assert.match(guestEmail(kind, facts).text, /\nAllergies: /, kind);
 });
 
 test("when a possible person is confirmed, their food counts even if the AI still marks it unconfirmed", () => {
@@ -196,4 +202,14 @@ test("allergy words are spotted even when misspelled, and ordinary words are lef
   }
   // The right spot is shown even when the word is misspelled.
   assert.match(allergyWords(`${"Hello there. ".repeat(40)}my son has an alegry to walnuts ${"Bye. ".repeat(40)}`)!, /alegry to walnuts/);
+});
+
+test('"no other allergies" leaves the allergies already named', () => {
+  const before = coming({ dietary: [need("Nut allergy")] });
+  const forgot = reading({ dietary: stated("Vegetarian") });
+  for (const reply of ["Vegetarian, no other allergies", "Veg. No more allergies", "vegetarian, no additional allergies"]) {
+    assert.deepEqual(after(before, keepAllergies(forgot, before, reply)).state.dietary, [need("Vegetarian"), need("Nut allergy")], reply);
+  }
+  // Saying there are none at all still lets it go, and the host is told.
+  assert.equal(keepAllergies(forgot, before, "Vegetarian, no allergies"), forgot);
 });
