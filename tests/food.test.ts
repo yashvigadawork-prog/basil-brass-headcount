@@ -184,3 +184,16 @@ test("a message that never speaks of an allergy cannot remove it, whatever the A
   const left = keepAllergies(reading({ extra_guests: extras(0), dietary: stated("Vegetarian") }), two, "Only me now, vegetarian");
   assert.equal(after(two, left).state.dietary.length, 2);
 });
+
+test("allergy words are spotted even when misspelled, and ordinary words are left alone", () => {
+  for (const word of ["alergy", "allergey", "allegry", "allrgy", "aleergy", "elergy", "alergic", "lactose intolrant",
+    "lactose intolerent", "intolerence", "coeliak", "celiak", "epi pen", "EPI-PEN", "anaphalaxis", "NUT ALLERGY"]) {
+    assert.ok(allergyWords(`Yes, I have ${word}`), word);
+  }
+  for (const text of ["See you at the valley road, near the alley", "It will be a great evening", "Energy is high",
+    "I am vegetarian", "Looking forward to the celebration"]) {
+    assert.equal(allergyWords(text), null, text);
+  }
+  // The right spot is shown even when the word is misspelled.
+  assert.match(allergyWords(`${"Hello there. ".repeat(40)}my son has an alegry to walnuts ${"Bye. ".repeat(40)}`)!, /alegry to walnuts/);
+});

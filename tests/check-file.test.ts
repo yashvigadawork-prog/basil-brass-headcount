@@ -150,3 +150,12 @@ test("invisible characters pasted into cells are removed before checking and sen
   const result = await passes(book([guestWith(2, "\u200Basha@company.in\uFEFF")], [eventWith(3, "host@company\u200B.in")]));
   assert.deepEqual([result.guests[0].email, result.event.hostEmail], ["asha@company.in", "host@company.in"]);
 });
+
+test("a likely typo in an email domain is warned about, not refused", async () => {
+  const result = await passes(book([GUEST, ["G002", "Ravi Shah", "ravi@gmial.com", "No"], ["G003", "Kiran", "kiran@gmail.com", "No"]],
+    [eventWith(3, "host@hotmail.con")]));
+  assert.deepEqual(result.warnings, [
+    'Guests, row 3: "gmial.com" may be a typo for gmail.com. Check ravi@gmial.com before you start.',
+    'Event: "hotmail.con" may be a typo for hotmail.com. The report would not reach the host.',
+  ]);
+});

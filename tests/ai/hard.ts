@@ -20,7 +20,9 @@ const askedHowMany: Start = {
   state: { ...NOBODY, answer: "yes", firstYesAt: AT, unconfirmed: true, dietary: needs(["Jain"], true) },
 };
 
-type Want = { answer: GuestState["answer"]; extras?: number; food?: string[]; note?: boolean; warns?: boolean };
+type Want = {
+  answer: GuestState["answer"]; extras?: number; food?: string[]; note?: boolean; warns?: boolean; optedOut?: boolean;
+};
 const yes = (food: string[] = [], more: Partial<Want> = {}): Want => ({ answer: "yes", extras: 0, food, ...more });
 
 const CASES: [Start, string, Want][] = [
@@ -87,9 +89,40 @@ const UNSEEN: [Start, string, Want][] = [
   [thanked(["Vegetarian:2"], 1), "My husband is no longer coming, only me", { answer: "yes", extras: 0, warns: true }],
 ];
 
+// Misspellings, slang, shouting and Hinglish spellings. Expected results were written before the first run.
+// Run: npm run test:ai:hard -- typos
+const TYPOS: [Start, string, Want][] = [
+  [invited, "Yes, ill be ther", yes()],
+  [invited, "yeah sure, definately coming", yes()],
+  [invited, "nope, cant make it, sorry", { answer: "no" }],
+  [invited, "Unfortunatly I wont be able to atend", { answer: "no" }],
+  [invited, "mabye, let me chek", { answer: "unclear" }],
+  [invited, "Yes bringing my wife and 2 kidz", yes([], { extras: 3 })],
+  [invited, "yes, comming with 1 freind", yes([], { extras: 1 })],
+  [invited, "Haan, aa rha hu", yes()],
+  [invited, "nahi aa paunga, sorry", { answer: "no" }],
+  [invited, "plz stop emailing me", { answer: "no", optedOut: true }],
+  [invited, "pls dont mail me again", { answer: "no", optedOut: true }],
+  [invited, "Y", yes()],
+  [invited, "YES!!! COMING WITH 2 FRIENDS. NUT ALLERGY", yes(["Nut allergy:1"], { extras: 2 })],
+  [invited, "Yes. I am vegeterian", yes(["Vegetarian:1"])],
+  [invited, "Coming. Im vegan and my wife is vegitarian", yes(["Vegan:1", "Vegetarian:1"], { extras: 1 })],
+  [invited, "Yes. gluton free pls", yes(["Gluten-free:1"])],
+  [invited, "Yes. I am alergic to peenuts", yes(["Peanut allergy:1"])],
+  [invited, "Yes. Allergic to shelfish", yes(["Shellfish allergy:1"])],
+  [invited, "Yes. lactose intolrant", yes(["Lactose intolerance:1"])],
+  [invited, "Yes. No pork, halaal only", yes(["Halal:1"])],
+  [invited, "Yes, I follow a Jein diet", yes(["Jain:1"])],
+  [thanked(["Nut allergy"]), "also vegeterian", yes(["Nut allergy:1", "Vegetarian:1"])],
+  [thanked(["Vegetarian"]), "forgot, im alergic to sesme", yes(["Sesame allergy:1", "Vegetarian:1"])],
+  [thanked(["Nut allergy"]), "thnks, see u", yes(["Nut allergy:1"], { warns: false })],
+  [thanked(["Nut allergy"]), "sory cant come after all", { answer: "no" }],
+];
+
 const list = (food: string[]) => food.map((f) => f.toLowerCase()).sort().join(", ");
 const unseen = process.argv.includes("unseen");
-const cases = unseen ? UNSEEN : CASES;
+const typos = process.argv.includes("typos");
+const cases = typos ? TYPOS : unseen ? UNSEEN : CASES;
 const ROUNDS = unseen ? 1 : 2;
 let right = 0;
 for (let round = 1; round <= ROUNDS; round++) {
@@ -103,6 +136,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       state.answer !== want.answer && `answer ${state.answer}`,
       want.extras !== undefined && state.extras !== want.extras && `extras ${state.extras}`,
       want.food !== undefined && list(food) !== list(want.food) && `food [${food.join(", ")}]`,
+      want.optedOut !== undefined && state.optedOut !== want.optedOut && `opted out ${state.optedOut}`,
       want.note && !reading.note_for_host && "no note for the host",
       want.warns !== undefined && warned !== want.warns && `warning ${warned}`,
     ].filter(Boolean);
@@ -110,5 +144,5 @@ for (let round = 1; round <= ROUNDS; round++) {
     else console.log(`✖ round ${round} "${reply.replace(/\n/g, " / ")}" -> ${wrong.join("; ")}\n    read as ${JSON.stringify(reading)}`);
   }
 }
-console.log(`${unseen ? "unseen " : ""}hard replies: ${right}/${cases.length * ROUNDS}`);
+console.log(`${typos ? "misspelled " : unseen ? "unseen " : ""}hard replies: ${right}/${cases.length * ROUNDS}`);
 process.exitCode = right === cases.length * ROUNDS ? 0 : 1;

@@ -39,6 +39,19 @@ const oneLine = (value: string) => value.replace(/\s+/g, " ");
 
 const EMAIL = /^[^\s@<>(),;:"\\[\]]+@(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}$/u;
 
+// A typo in a domain is still a valid address, so the invitation would only bounce later. Warned about, never blocked.
+const DOMAIN_TYPOS: Record<string, string> = {
+  "gmial.com": "gmail.com", "gmai.com": "gmail.com", "gamil.com": "gmail.com", "gmaill.com": "gmail.com",
+  "gnail.com": "gmail.com", "gmal.com": "gmail.com", "gmail.con": "gmail.com", "gmail.co": "gmail.com",
+  "gmail.cm": "gmail.com", "gmail.om": "gmail.com", "hotmial.com": "hotmail.com", "hotmal.com": "hotmail.com",
+  "hotmail.con": "hotmail.com", "yahho.com": "yahoo.com", "yaho.com": "yahoo.com", "yahoo.con": "yahoo.com",
+  "yahooo.com": "yahoo.com", "outlok.com": "outlook.com", "outllook.com": "outlook.com", "outlook.con": "outlook.com",
+};
+const domainTypo = (email: string) => {
+  const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  return DOMAIN_TYPOS[domain] ? `"${domain}" may be a typo for ${DOMAIN_TYPOS[domain]}` : null;
+};
+
 export const isTestAddress = (email: string) => /(@(.+\.)?example\.com|\.test|\.invalid)$/i.test(email); // F18
 
 // F17: Gmail ignores dots and anything after "+", so those are all the same inbox.
@@ -149,6 +162,9 @@ export async function checkFile(fileName: string, bytes: Buffer, sendingAddress?
         bad("email", "This is the address that sends the invitations, so replies could not be read. Use another address.");
       } else unique(emails, email, "email", "Email");
 
+      const typo = email && EMAIL.test(email) ? domainTypo(email) : null;
+      if (typo) warnings.push(`Guests, row ${row}: ${typo}. Check ${email} before you start.`);
+
       const vip = get("vip").toLowerCase(); // F19
       if (vip !== "yes" && vip !== "no") bad("vip", vip ? "VIP must be Yes or No" : "VIP is blank. Enter Yes or No");
 
@@ -182,6 +198,7 @@ export async function checkFile(fileName: string, bytes: Buffer, sendingAddress?
       const hostOk = hostEmail.length <= 254 && EMAIL.test(hostEmail);
       if (!hostEmail) bad("host_email", "Host email is missing");
       else if (!hostOk) bad("host_email", "Enter one email address for the host");
+      else if (domainTypo(hostEmail)) warnings.push(`Event: ${domainTypo(hostEmail)}. The report would not reach the host.`);
       // F21: no host email without a usable event ID, because the subject needs it.
       if (hostOk && id && id.length <= 20 && !/[[\]\r\n]/.test(id)) host = { eventId: id, email: hostEmail };
 
