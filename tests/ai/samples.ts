@@ -1,9 +1,9 @@
 // 40 sample replies covering M15 to M36 (build spec 7). Expected answers were written before the first run.
 import type { Attendance } from "../../src/lib/reading.ts";
 
-export const INVITE = "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements?";
-const BOTH = "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements.";
-const COUNT = "We asked how many people they are bringing in total, besides themselves, and any dietary requirements.";
+export const INVITE = "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements or allergies?";
+const BOTH = "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements or allergies.";
+const COUNT = "We asked how many people they are bringing in total, besides themselves, and any dietary requirements or allergies.";
 const BIG = `${COUNT}\nThey had said 25 extra guests. We asked them to confirm that number.`;
 
 export type Sample = {

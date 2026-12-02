@@ -232,6 +232,12 @@ test("a late reply is answered once that replies have closed; a late no gets not
   assert.match(view.report!.text, /G001 \| NO_REPLY \| 0\nG002 \| NO_REPLY \| 0\nG003 \| ATTENDING \| 1/);
   assert.deepEqual(view.guests.map((g) => g.result), ["NO_REPLY", "NO_REPLY", "ATTENDING"]);
   assert.match(view.guests[0].received[0].outcome!, /Told that replies have closed/);
+  // Someone with a seat who cancels late changes nothing in the report, but the host must see it.
+  mail.push(after("cancel", 3, "no"));
+  await run.tick(23, { box, ai: late });
+  const cancelled = (await run.view()).guests[2];
+  assert.equal(cancelled.result, "ATTENDING");
+  assert.match(cancelled.received.at(-1)!.outcome!, /\nCheck: This came after the report/);
   assert.equal(view.watchingLate, true);
 
   await sql`UPDATE runs SET closed_at = now() - interval '3 hours' WHERE id = ${run.id}`;

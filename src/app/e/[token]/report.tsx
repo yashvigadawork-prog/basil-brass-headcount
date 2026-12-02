@@ -1,5 +1,6 @@
 // After close the top of the screen becomes the report (5.3).
 import type { RunView } from "@/lib/runs";
+import { allergyNote } from "@/lib/room";
 import { CatererDraft } from "./caterer-draft";
 import { CopyButton } from "./controls";
 import { time } from "./time";
@@ -28,7 +29,8 @@ export function Report({ run }: { run: RunView }) {
         <p className="font-semibold">{sentLine(finalEmail)}</p>
         <p className="text-slate">Not sent to the caterer. Check it, then forward it yourself.</p>
       </div>
-      <CatererDraft eventId={run.eventId} eventName={run.eventName} report={report.text} incomplete={report.incomplete} />
+      <CatererDraft eventId={run.eventId} eventName={run.eventName} report={report.text} incomplete={report.incomplete}
+        allergies={run.guests.filter((g) => g.result === "ATTENDING" && allergyNote(g)).length} />
 
       <div data-testid="escalations" className="flex flex-col gap-2">
         {escalations.map((e) => (

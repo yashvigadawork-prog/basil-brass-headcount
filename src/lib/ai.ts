@@ -22,6 +22,7 @@ attendance:
 - "yes": they say they are coming. "Will bring my wife" or "there will be 3 of us" also means yes.
 - "no": they say they are not coming, including when only a colleague will come in their place.
 - "unclear": they speak about attending but have not decided: maybe, let me check, will confirm later, yes if some condition.
+- Running late, leaving early or asking a practical question does not change whether they come: use "not_mentioned" unless the message also says yes, no or that they are unsure.
 - "not_mentioned": the message says nothing about whether they attend: only a question, only dietary needs, only an emoji, only thanks or "noted", only a request to stop emails, or only a number of guests that changes an earlier answer.
 
 extra_guests counts people the sender brings BESIDES the sender.
@@ -34,14 +35,20 @@ extra_guests counts people the sender brings BESIDES the sender.
 - A large number is still reported as written.
 
 dietary:
-- status "stated": one item per requirement, with how many people have it. Use these labels when they fit: Vegetarian, Vegan, Jain, Eggless, Gluten-free, Dairy-free, Nut allergy, Seafood allergy, Halal, Kosher. Otherwise use the guest's words.
+- status "stated": one item per requirement, with how many people have it. Use these labels when they fit: Vegetarian, Vegan, Jain, Eggless, Gluten-free, Dairy-free, Halal, Kosher. Otherwise use the guest's words.
+- An allergy or intolerance names exactly what the guest names, such as "Peanut allergy", "Sesame allergy", "Egg allergy", "Shellfish allergy" or "Lactose intolerance". Use "Nut allergy" only when they say nuts and "Seafood allergy" only when they say seafood: one particular nut or seafood keeps its own name ("Cashew allergy", "Almond allergy", "Prawn allergy"). Never merge, widen or drop one. Each different allergy is its own item. A lactose intolerance is always "Lactose intolerance". In Hindi or Hinglish, moongphali (मूंगफली) means peanuts, so it is a "Peanut allergy", never a "Nut allergy".
+- List only needs of the sender and the people they bring. Ignore the needs of anyone who is not coming.
+- A question about the food, such as "Do you have vegan food?" or "Will there be Jain options?", does not say that anyone needs it. Do not list it: put the question in note_for_host.
+- A name or a signature is never a food need: "Regards, Priya Jain" says nothing about food.
+- Likes and wishes ("I love seafood", "non-veg is fine") are not requirements. Allergies to medicines, animals or other things that are not food are not dietary: put them in note_for_host.
+- A need they say they do not have, or no longer have ("no nut allergy", "I'm not vegetarian any more"), is never listed. If that leaves nothing, the status is "none".
 - When the reply does not say who, count 1 (the sender). "We're both vegan" is Vegan, 2 people. "One of us has a nut allergy" is 1.
 - for_unconfirmed: true only when the requirement belongs to a person who is only possible.
 - status "none": they say there are no requirements. status "not_mentioned": nothing about food.
 
 opt_out: true when they ask us to stop emailing or contacting them, or to be left alone. Declining alone is not opting out.
 
-note_for_host: whenever the reply asks a question, or says someone else will attend in their place, you must say so here in one short English sentence, even when attendance is clear. Otherwise an empty string.`;
+note_for_host: whenever the reply asks a question, says someone else will attend in their place, describes an allergy as severe or gives handling instructions for it (traces, separate preparation, EpiPen), or mentions an allergy that is not to food, you must say so here in one or two short English sentences, even when attendance is clear. Otherwise an empty string.`;
 
 const text = { type: "STRING" };
 const flag = { type: "BOOLEAN" };

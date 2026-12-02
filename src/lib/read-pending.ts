@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AiUnavailable, type Reader } from "./ai.ts";
 import { isNonAnswer, UNREADABLE, type Reading } from "./reading.ts";
 import type { Sql } from "./db.ts";
-import { decide, describe, tellClosed, type GuestState } from "./decide.ts";
+import { changesSomething, checks, decide, describe, keepAllergies, tellClosed, type GuestState } from "./decide.ts";
 import { withLock } from "./lock.ts";
 
 const GOING = ["sent", "recorded", "sending", "failed"]; // an email that is no longer merely waiting
@@ -11,25 +11,30 @@ const AT_ONCE = 5; // guests read side by side, so a rush before closing does no
 /** M24: "👍" or "👎" alone is too little to act on, and a wrong "no" would end all contact. So it is asked about. */
 export const hasWords = (body: string) => /[\p{L}\p{N}]/u.test(body);
 
+// So that a later message adds to the food list instead of replacing it.
+const KEEP_FOOD = `In dietary, list every requirement the sender and the people they bring now have, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when none of them has any requirement. If the reply says nothing about food or allergies, or only thanks us or says it has seen our email, set dietary to not_mentioned.`;
+
 /**
- * What the AI is told we last asked. After a thank-you that asked about the group's food, it also gets
- * what is recorded (no names), so "my wife is Jain" adds to it and does not change who is coming.
+ * What the AI is told we last asked. Whenever food needs are already recorded it gets them too (no names),
+ * so "I'm also vegetarian" does not erase an allergy, and "my wife is Jain" adds to the list.
  */
 export function lastAsked(
   emails: { kind: string }[], { largePending, extras, dietary }: Pick<GuestState, "largePending" | "extras" | "dietary">,
 ) {
+  const food = dietary
+    .map((d) => `${d.label} for ${d.people}${d.forUnconfirmed ? " (a guest not yet confirmed)" : ""}`).join(", ");
   if (extras > 0 && emails.some((e) => e.kind === "E11")) {
-    const food = dietary.map((d) => `${d.label} for ${d.people}`).join(", ") || "none recorded";
-    return `We thanked them and asked for the dietary requirements of everyone in their group, including themselves.
-Already recorded: ${extras} extra ${extras === 1 ? "guest" : "guests"}. Food needs: ${food}.
-If the reply only thanks us or says it has seen our email, set dietary to not_mentioned. A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. In dietary, list every requirement the whole group now has, keeping each recorded one unless the reply changes or cancels it. "Nothing for her" or "no restrictions for him" is about that one person: keep what is recorded for the others, with status "stated". Use status "none" only when nobody in the group has any requirement.`;
+    return `We thanked them and asked for the dietary requirements and allergies of everyone in their group, including themselves.
+Already recorded: ${extras} extra ${extras === 1 ? "guest" : "guests"}. Food needs: ${food || "none recorded"}.
+A reply about food does not change who is coming: unless it says that attendance or the number of people changes, set attendance and extra_guests to not_mentioned. If it gives a new number, extra_guests still counts only people besides the sender: "3 of us" is 2. ${KEEP_FOOD}`;
   }
-  const asked = emails.some((e) => e.kind === "E4b")
-    ? "We asked how many people they are bringing in total, besides themselves, and any dietary requirements."
+  let asked = emails.some((e) => e.kind === "E4b")
+    ? "We asked how many people they are bringing in total, besides themselves, and any dietary requirements or allergies."
     : emails.some((e) => e.kind === "E4a")
-      ? "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements."
-      : "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements?";
-  return largePending === null ? asked : `${asked}\nThey had said ${largePending} extra guests. We asked them to confirm that number.`;
+      ? "We asked them to answer Yes or No, how many people they are bringing, and any dietary requirements or allergies."
+      : "We invited them and asked: are you coming, are you bringing anyone (how many), and any dietary requirements or allergies?";
+  if (largePending !== null) asked += `\nThey had said ${largePending} extra guests. We asked them to confirm that number.`;
+  return food ? `${asked}\nFood needs already recorded: ${food}. ${KEEP_FOOD}` : asked;
 }
 
 /**
@@ -48,12 +53,18 @@ export function thankYou(
 type LateRow = {
   message_id: string; run_id: string; file_row: number; stage: string; closes_at: string | null; received_at: string;
   result: string | null; answer: GuestState["answer"]; opted_out: boolean; held_back: boolean; bounced: boolean; email: string;
+  extra_confirmed: number;
 };
 
 async function finishLate(sql: Sql, m: LateRow, reading: Reading | null) {
   const inTime = m.closes_at !== null && new Date(m.received_at) <= new Date(m.closes_at);
   let outcome = m.stage === "stopped" ? "The event was stopped. Not counted."
     : inTime ? "Read after the report was made. Not counted." : "Arrived after the list closed. Not counted.";
+  // A late cancellation or allergy from someone with a seat or a place in the queue must not be buried.
+  if (m.stage === "done" && (m.result === "ATTENDING" || m.result === "WAITLISTED") &&
+    changesSomething(reading, m.extra_confirmed)) {
+    outcome += "\nCheck: This came after the report and may change who is coming, how many, or their food. The report has not changed.";
+  }
   if (!reading) {
     await sql`UPDATE messages SET read_at = now(), outcome = ${outcome} WHERE message_id = ${m.message_id}`;
     return false;
@@ -164,13 +175,15 @@ export function readPending(
           read++;
           continue;
         }
-        const { gone, waiting, before, reading } = item;
-        if (!reading) {
+        const { gone, waiting, before } = item;
+        if (!item.reading) {
           aiFailed = true;
           stuck.push(`${m.run_id}:${m.file_row}`);
           continue;
         }
-        const raw = JSON.stringify(reading);
+        const raw = JSON.stringify(item.reading); // what the AI said, before any rule of ours
+        // UNREADABLE is passed on untouched: decide() recognises it.
+        const reading = item.reading === UNREADABLE ? item.reading : keepAllergies(item.reading, before, m.body ?? "");
         if (isNonAnswer(reading)) { // M6: not an answer, so reminders continue
           await sql`
             UPDATE messages SET kind = 'auto', ai = ${raw}::jsonb, read_at = now(),
@@ -191,6 +204,9 @@ export function readPending(
             : next.ask ?? (next.thank ? thankYou(gone, waiting, before, s, reading) : null);
         const key = kind && `${m.run_id}:${m.file_row}:${kind.startsWith("E4") ? "E4" : kind}`;
 
+        const outcome = [next.informative ? describe(s) : "Nothing new. Nothing changed.",
+          ...checks(before, s, reading).map((c) => `Check: ${c}`)].join("\n");
+
         // One transaction: the guest, the reply and the waiting emails change together or not at all.
         await sql.transaction([
           sql`
@@ -200,7 +216,7 @@ export function readPending(
             WHERE run_id = ${m.run_id} AND file_row = ${m.file_row}`,
           sql`
             UPDATE messages SET ai = ${raw}::jsonb, read_at = now(),
-              outcome = ${next.informative ? describe(s) : "Nothing new. Nothing changed."}
+              outcome = ${outcome}
             WHERE message_id = ${m.message_id}`,
           // A newer answer replaces any email still waiting, so nothing out of date is sent.
           sql`

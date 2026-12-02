@@ -1,5 +1,6 @@
 // What the event screen shows: who is in which group, how full the room is and what needs the host
 // (build spec 2.2, 5.1 and 5.4). Plain code over the data the page already has.
+import { allergyWords, excerpt, isAllergy } from "./allergy.ts";
 import { allocate, foodTotals } from "./rules.ts";
 import type { RunView } from "./runs.ts";
 
@@ -45,6 +46,17 @@ export function room(run: Pick<RunView, "capacity" | "stage" | "guests">) {
 
 export type Need = { key: string; text: string };
 
+const CHECK = "Check: ";
+
+/** What this guest wrote about an allergy, in their own words. null when nothing suggests one. */
+export function allergyNote(g: Pick<GuestView, "received" | "dietary">) {
+  const said = [...new Set(g.received.filter((m) => m.kind === "reply")
+    .flatMap((m) => allergyWords(m.text ?? "") ?? []))];
+  if (said.length) return said.map((words) => `“${words}”`).join(" and ");
+  const noted = g.dietary.filter((d) => isAllergy(d.label)).map((d) => d.label);
+  return noted.length ? `noted as ${noted.join(", ")}. Open their replies to see their words.` : null;
+}
+
 /** The "Needs you" list: only things the host has to act on. */
 export function needsYou(run: RunView, state: ReturnType<typeof room>, now: number): Need[] {
   const needs: Need[] = [];
@@ -74,6 +86,14 @@ export function needsYou(run: RunView, state: ReturnType<typeof room>, now: numb
     if (g.goodbye && (waitlisted || g.unconfirmed)) {
       add(`silent-${g.id}`, `${who} ${waitlisted ? "is on the waitlist" : "has an unconfirmed extra guest"}. We will not email them again, so tell them yourself.`);
     }
+    g.received.forEach((m, i) => {
+      const found = (m.outcome ?? "").split("\n").filter((l) => l.startsWith(CHECK)).map((l) => l.slice(CHECK.length));
+      if (found.length) {
+        add(`check-${g.id}-${i}`, `${who}: ${found.join(" ")} Their words: “${excerpt(m.text ?? "")}”`);
+      }
+    });
+    const allergy = state.group(g) === "notComing" ? null : allergyNote(g);
+    if (allergy) add(`allergy-${g.id}`, `${who} mentioned an allergy: ${allergy} Check how serious it is before ordering food.`);
     if (g.hostNote) {
       add(`note-${g.id}`, `${who}: ${g.hostNote}${g.optedOut ? " They asked to be left alone." : ` Reply to the guest yourself: ${g.email}`}`);
     }

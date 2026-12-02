@@ -5,7 +5,8 @@ export type Reading = {
   auto_reply: boolean;
   attendance: Attendance;
   extra_guests: { status: "stated" | "unclear" | "not_mentioned"; confirmed: number; unconfirmed: boolean };
-  dietary: { status: "stated" | "none" | "not_mentioned"; items: DietaryItem[] };
+  /** `trimmed`: some food wording was too long, or there were too many items, to keep in full. */
+  dietary: { status: "stated" | "none" | "not_mentioned"; items: DietaryItem[]; trimmed?: boolean };
   opt_out: boolean;
   note_for_host: string;
 };
@@ -18,12 +19,15 @@ export const isNonAnswer = (r: Reading) =>
   r.auto_reply && r.attendance === "not_mentioned" && r.extra_guests.status !== "stated" &&
   r.dietary.status === "not_mentioned" && !r.opt_out;
 
-/** S8: what a reply counts as when the AI twice answers in the wrong shape. */
+/** S8: what a reply counts as when the AI twice answers in the wrong shape, or when it is only an emoji. */
 export const UNREADABLE: Reading = {
   auto_reply: false, attendance: "unclear",
   extra_guests: { status: "not_mentioned", confirmed: 0, unconfirmed: false },
   dietary: { status: "not_mentioned", items: [] }, opt_out: false, note_for_host: "",
 };
+
+const MAX_FOOD_ITEMS = 20;
+const MAX_LABEL = 80;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): v is T => allowed.includes(v as T);
@@ -39,17 +43,27 @@ export function parseReading(value: unknown): Reading | null {
   if (!isObject(extra) || !oneOf(extra.status, ["stated", "unclear", "not_mentioned"] as const)) return null;
   if (!count(extra.confirmed, 0) || typeof extra.unconfirmed !== "boolean") return null;
   if (!isObject(dietary) || !oneOf(dietary.status, ["stated", "none", "not_mentioned"] as const)) return null;
-  if (!Array.isArray(dietary.items) || dietary.items.length > 20) return null;
+  if (!Array.isArray(dietary.items)) return null;
+  // A long list is cut, never rejected: rejecting it would throw away the yes or no as well.
+  let trimmed = dietary.items.length > MAX_FOOD_ITEMS;
   const items: DietaryItem[] = [];
-  for (const item of dietary.items) {
+  for (const item of dietary.items.slice(0, MAX_FOOD_ITEMS)) {
     if (!isObject(item) || typeof item.label !== "string" || !short(item.label, 40)) return null;
     if (!count(item.people, 1) || typeof item.for_unconfirmed !== "boolean") return null;
-    items.push({ label: short(item.label, 40), people: item.people, for_unconfirmed: item.for_unconfirmed });
+    let label = short(item.label, 10_000);
+    if (label.length > MAX_LABEL) {
+      label = `${label.slice(0, MAX_LABEL - 1)}…`;
+      trimmed = true;
+    }
+    items.push({ label, people: item.people, for_unconfirmed: item.for_unconfirmed });
   }
   return {
     auto_reply, attendance, opt_out,
     extra_guests: { status: extra.status, confirmed: extra.confirmed, unconfirmed: extra.unconfirmed },
-    dietary: { status: dietary.status, items: dietary.status === "stated" ? items : [] },
+    dietary: {
+      status: dietary.status, items: dietary.status === "stated" ? items : [],
+      ...(dietary.status === "stated" && trimmed ? { trimmed } : {}),
+    },
     note_for_host: short(note_for_host, 300),
   };
 }

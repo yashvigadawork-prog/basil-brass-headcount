@@ -191,7 +191,7 @@ test("the thank-you asks about the whole group's food only when someone is being
     eventId: "EV-01", eventName: "Dinner", guestName: "Neha", closes: new Date("2026-12-01T11:02:00Z"),
     extras: 1, unconfirmed: false, coming: true, optedOut: false, dietary: [],
   };
-  assert.match(guestEmail("E11", facts).text, /please reply by 1 Dec, 4:32 pm IST with the requirements for everyone in your group, including yourself/);
+  assert.match(guestEmail("E11", facts).text, /please reply by 1 Dec, 4:32 pm IST with them for everyone in your group, including yourself/);
   assert.doesNotMatch(guestEmail("E11", { ...facts, extras: 0 }).text, /dietary/);
 });
 
@@ -224,7 +224,7 @@ test("a reply after the thank-you with something new is confirmed; a bare thank-
   };
   const email = guestEmail("E14", facts);
   assert.equal(email.subject, "[EV-01] We have your update");
-  assert.match(email.text, /^Hi Neha,\n[\s\S]*Extra guests: 1\.\nDietary requirements: Vegetarian \(1\)\.\n[\s\S]*not confirmed yet/);
+  assert.match(email.text, /^Hi Neha,\n[\s\S]*Extra guests: 1\.\nDietary requirements and allergies: Vegetarian \(1\)\.\n[\s\S]*not confirmed yet/);
   assert.doesNotMatch(email.text, /www/);
-  assert.match(guestEmail("E14", { ...facts, dietary: [] }).text, /Dietary requirements: none noted\./);
+  assert.match(guestEmail("E14", { ...facts, dietary: [] }).text, /Dietary requirements and allergies: none noted\./);
 });

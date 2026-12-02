@@ -19,7 +19,7 @@ test("the invitation greets by name, asks all three questions and starts with th
   assert.equal(email.subject, "[EV-01] Invitation: Annual Client Dinner");
   assert.match(email.text, /^Hi Neha Joshi,/);
   assert.match(email.text, /Warm regards,\nThe Basil & Brass team$/);
-  for (const asked of ["Are you coming?", "bringing anyone?", "dietary requirements?", "Please reply by 1 Dec, 4:02 pm IST."]) {
+  for (const asked of ["Are you coming?", "bringing anyone?", "dietary requirements or allergies?", "Please reply by 1 Dec, 4:02 pm IST."]) {
     assert.ok(email.text.includes(asked), asked);
   }
 });

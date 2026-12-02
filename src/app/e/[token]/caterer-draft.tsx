@@ -4,8 +4,10 @@
 import { useState } from "react";
 import { catererDraft, gmailComposeUrl, isOneAddress, mailAppUrl } from "@/lib/caterer";
 
-export function CatererDraft({ eventId, eventName, report, incomplete }: {
+export function CatererDraft({ eventId, eventName, report, incomplete, allergies }: {
   eventId: string; eventName: string; report: string; incomplete: boolean;
+  /** How many attending guests mentioned an allergy. */
+  allergies: number;
 }) {
   const [to, setTo] = useState("");
   const [draft, setDraft] = useState(() => catererDraft(eventId, eventName, report));
@@ -25,6 +27,12 @@ export function CatererDraft({ eventId, eventName, report, incomplete }: {
         <p>This app never contacts the caterer. Check the draft, then send it from your own Gmail.</p>
         {incomplete && (
           <p className="font-semibold text-brick">This report is incomplete. Check the numbers before you send them.</p>
+        )}
+        {allergies > 0 && (
+          <p className="font-semibold text-brick">
+            {allergies === 1 ? "1 attending guest" : `${allergies} attending guests`} mentioned an allergy. The draft only
+            has counts, so read their words under “Needs you” and add anything serious before you send.
+          </p>
         )}
         <label className="flex w-full flex-col gap-1 text-sm">
           Caterer’s email address

@@ -147,6 +147,16 @@ test("a lone thumbs-down is asked about, never treated as a no (M24)", async () 
   assert.equal((await getRun(sql, run.token))!.guests[0].answer, "unclear");
 });
 
+test("an emoji after a yes keeps the yes, sends nothing and asks the host to check", async () => {
+  const run = await newRun("keep", [real("keep1")]);
+  await say(run, "G001", "yes please");
+  await say(run, "G001", "❤️");
+  const [guest] = (await getRun(sql, run.token))!.guests;
+  assert.equal(guest.answer, "yes");
+  assert.match(guest.received[1].outcome!, /\nCheck: This reply could not be read/);
+  assert.deepEqual(emailsTo(real("keep1")), ["Invitation: Test dinner", "We have your reply"]);
+});
+
 test("a rush of replies is read together, in order for each guest, and one stuck reply holds up nobody", async () => {
   const run = await newRun("rush", Array.from({ length: 8 }, (_, i) => real(`rush${i}`)));
   for (let i = 1; i <= 8; i++) await addReply(sql, run.id, `G00${i}`, i === 2 ? "stuck" : "maybe");

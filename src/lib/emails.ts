@@ -31,7 +31,7 @@ const noUnconfirmed = "Guests who are not yet confirmed are not included.";
 
 const questions = `1. Are you coming?
 2. Are you bringing anyone? If so, how many people?
-3. Do you or your guests have any dietary requirements?`;
+3. Do you or your guests have any dietary requirements or allergies?`;
 
 // The first words of this line are how quoted copies of our email are recognised in replies.
 export const ASK_LINE = "Just reply to this email and tell us:";
@@ -67,20 +67,20 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
     case "E4a":
       return email("Please confirm: are you coming?",
         "Thank you for getting back to us. We couldn't quite tell whether you will be joining us.",
-        "Could you reply with Yes or No? If it's a yes, please also tell us how many people you are bringing (0 if none), and any dietary requirements for you or your guests.",
+        "Could you reply with Yes or No? If it's a yes, please also tell us how many people you are bringing (0 if none), and any dietary requirements or allergies for you or your guests.",
         `Please reply by ${by}. If we still can't tell by then, we will count you as not attending, and guests who are not confirmed will not be able to join.`);
     case "E4b":
       return email("Please confirm: how many guests?",
         "Thank you, we have noted that you would like to come. Your seats are not confirmed yet.",
         `Confirmed extra guests so far: ${g.extras}.`,
-        "How many people are you bringing in total, besides yourself? Please include anyone already counted (0 if none), along with their dietary requirements.",
+        "How many people are you bringing in total, besides yourself? Please include anyone already counted (0 if none), along with their dietary requirements and allergies.",
         `Please reply by ${by}. Guests who are not confirmed by then will not be able to join.`);
     case "E11":
       return email("We have your reply",
         `Thank you, we have your reply. It's lovely to know you would like to join us for ${g.eventName}.`,
         `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}`,
         // Asked about the whole group, so that the answer can safely replace what we have.
-        g.extras > 0 && `If you haven't shared everyone's dietary requirements, please reply by ${by} with the requirements for everyone in your group, including yourself.`,
+        g.extras > 0 && `If you haven't shared everyone's dietary requirements and allergies, please reply by ${by} with them for everyone in your group, including yourself.`,
         "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
     case "E14": { // One more reply after the thank-you: what is now recorded.
       // The food words come from the guest's reply, so anything that looks like a link is left out.
@@ -88,7 +88,7 @@ export function guestEmail(kind: GuestKind, g: GuestFacts): Email {
         .map((d) => `${d.label} (${d.people})`).join(", ");
       return email("We have your update",
         `Thank you, we have your update for ${g.eventName}. Here is what we have noted.`,
-        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}\nDietary requirements: ${food || "none noted"}.`,
+        `Extra guests: ${g.extras}.${g.unconfirmed ? ` ${noUnconfirmed}` : ""}\nDietary requirements and allergies: ${food || "none noted"}.`,
         "Your seats are not confirmed yet. If there isn't enough room, we will email you once replies close.");
     }
     case "E13": // A reply after close.
